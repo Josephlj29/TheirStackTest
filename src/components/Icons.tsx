@@ -93,7 +93,14 @@ export const ListTable = ({ size = 14, ...p }: IconProps) => (
   </svg>
 );
 
-export const Columns = ({ size = 14, ...p }: IconProps) => (
+export const Database = ({ size = 14, ...p }: IconProps) => (
+  <svg {...base(size, p)}>
+    <ellipse cx="8" cy="4" rx="5.5" ry="2" />
+    <path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" />
+  </svg>
+);
+
+export const Columns =({ size = 14, ...p }: IconProps) => (
   <svg {...base(size, p)}>
     <rect x="2" y="2.5" width="12" height="11" />
     <path d="M6 2.5v11M10 2.5v11" />

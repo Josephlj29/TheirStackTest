@@ -141,12 +141,53 @@ export function creditBalance() {
   return call<CreditBalance>('/v1/billing/credit-balance');
 }
 
-export async function keyConfigured(): Promise<boolean> {
+export interface ServiceStatus {
+  configured: boolean;
+  storageConfigured: boolean;
+}
+
+export async function serviceStatus(): Promise<ServiceStatus> {
   try {
     const res = await fetch('/__key-status');
-    const json = (await res.json()) as { configured: boolean };
-    return json.configured;
+    const json = (await res.json()) as Partial<ServiceStatus>;
+    return { configured: json.configured === true, storageConfigured: json.storageConfigured === true };
   } catch {
-    return false;
+    return { configured: false, storageConfigured: false };
+  }
+}
+
+export async function keyConfigured(): Promise<boolean> {
+  return (await serviceStatus()).configured;
+}
+
+export interface SavePayload {
+  tipo: 'jobs' | 'companies';
+  preset: string | null;
+  cuerpo: Record<string, unknown>;
+  respuesta: unknown;
+  duracionMs: number | null;
+  fechaEjecucion: string;
+}
+
+export interface SaveResult {
+  ok: boolean;
+  idConsulta?: number;
+  esProcesada?: boolean;
+  ofertaCantidad?: number;
+  empresaCantidad?: number;
+  error?: string;
+}
+
+/** Stores one live search (request + raw response) in the test database through the dev server. */
+export async function saveSearch(payload: SavePayload): Promise<SaveResult> {
+  try {
+    const res = await fetch('/__guardar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return (await res.json()) as SaveResult;
+  } catch {
+    return { ok: false, error: 'network' };
   }
 }

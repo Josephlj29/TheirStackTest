@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiError, creditBalance, keyConfigured, search, type Company, type CreditBalance, type Job } from './api/theirstack';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ApiError,
+  creditBalance,
+  saveSearch,
+  search,
+  serviceStatus,
+  type Company,
+  type CreditBalance,
+  type Job,
+  type SavePayload,
+} from './api/theirstack';
 import { companyDistributions, jobDistributions } from './lib/classify';
 import { DEFAULT_FILTERS, ENDPOINT, PRESETS, applyPreset, toRequestBody, type Filters, type Mode } from './lib/filters';
 import { SAMPLE_COMPANIES, SAMPLE_JOBS } from './lib/sample';
@@ -15,6 +25,7 @@ import { ParamsSheet } from './components/ParamsSheet';
 import { Rail } from './components/Rail';
 import { CompaniesTable, JobsTable, MagnitudeKey } from './components/ResultsTable';
 import { SourceSheet, type SourceRecord } from './components/SourceSheet';
+import { SaveStatus, type SaveState } from './components/SaveStatus';
 
 interface Result {
   source: SourceRecord;
@@ -54,6 +65,10 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ErrorState | null>(null);
   const [keyOk, setKeyOk] = useState<boolean | null>(null);
+  const [storageOk, setStorageOk] = useState(false);
+  const [saves, setSaves] = useState<Record<Mode, SaveState>>({ jobs: { status: 'idle' }, companies: { status: 'idle' } });
+  const lastPayload = useRef<Record<Mode, SavePayload | null>>({ jobs: null, companies: null });
+  const saveToken = useRef<Record<Mode, number>>({ jobs: 0, companies: 0 });
   const [credits, setCredits] = useState<CreditBalance | null>(null);
   const [detail, setDetail] = useState<DetailItem | null>(null);
   const [source, setSource] = useState<SourceRecord | null>(null);
@@ -82,11 +97,27 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    keyConfigured().then((ok) => {
-      setKeyOk(ok);
-      if (ok) refreshCredits();
+    serviceStatus().then(({ configured, storageConfigured }) => {
+      setKeyOk(configured);
+      setStorageOk(storageConfigured);
+      if (configured) refreshCredits();
     });
   }, [refreshCredits]);
+
+  /** Runs after results are on screen; a newer save for the same mode supersedes an older one. */
+  const save = async (m: Mode, payload: SavePayload) => {
+    lastPayload.current[m] = payload;
+    const token = ++saveToken.current[m];
+    setSaves((s) => ({ ...s, [m]: { status: 'saving' } }));
+    const result = await saveSearch(payload);
+    if (token !== saveToken.current[m]) return;
+    setSaves((s) => ({ ...s, [m]: result.ok ? { status: 'saved', result } : { status: 'error', result } }));
+  };
+
+  const retrySave = () => {
+    const payload = lastPayload.current[mode];
+    if (payload) void save(mode, payload);
+  };
 
   const pendingRequest = useMemo<SourceRecord>(
     () => ({ endpoint: ENDPOINT[mode], body: effectiveBody(mode, f, 0, modeOverrides) }),
@@ -96,9 +127,12 @@ export default function App() {
   const run = async (page = 0) => {
     const body = effectiveBody(mode, f, page, modeOverrides);
     const endpoint = ENDPOINT[mode];
+    const runMode = mode;
+    const runPreset = presetCode[mode];
     setLoading(true);
     setError(null);
     try {
+      const startedAt = new Date();
       const { data, ms } = await search<Job | Company>(endpoint, body);
       const rows = data.data ?? [];
       setResults((r) => {
@@ -117,6 +151,16 @@ export default function App() {
         };
       });
       if (keyOk) refreshCredits();
+      if (storageOk) {
+        void save(runMode, {
+          tipo: runMode,
+          preset: runPreset,
+          cuerpo: body,
+          respuesta: data,
+          duracionMs: ms,
+          fechaEjecucion: startedAt.toISOString(),
+        });
+      }
     } catch (e) {
       if (e instanceof ApiError) setError({ message: e.message, status: e.status, body: e.body });
       else setError({ message: 'No se pudo conectar con el servicio de datos. Intenta de nuevo o avisa al administrador del módulo.' });
@@ -128,6 +172,8 @@ export default function App() {
   const loadSample = () => {
     const data = mode === 'jobs' ? SAMPLE_JOBS : SAMPLE_COMPANIES;
     setError(null);
+    saveToken.current[mode]++;
+    setSaves((s) => ({ ...s, [mode]: { status: 'idle' } }));
     setResults((r) => ({
       ...r,
       [mode]: {
@@ -263,6 +309,7 @@ export default function App() {
             <h2>Ningún registro coincide</h2>
             <p>Prueba ampliar la antigüedad, quitar seniority o modalidad, o sumar países. La búsqueda vacía no consumió créditos.</p>
             <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
+            {storageOk && !result.source.sample && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
           </section>
         )}
 
@@ -318,6 +365,7 @@ export default function App() {
                 <div>
                   {view === 'table' && <MagnitudeKey />}
                   <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
+                  {storageOk && !result.source.sample && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
                 </div>
                 <div className="foot-actions">
                   <button

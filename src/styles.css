@@ -1055,6 +1055,25 @@ tbody tr:focus-visible {
   border: 0;
 }
 
+.save-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.save-status svg {
+  flex: none;
+}
+
+.state .save-status {
+  max-width: none;
+  margin-top: 12px;
+}
+
 .cuadro-foot .magnitude-key {
   margin: 0;
 }

@@ -33,10 +33,23 @@ La clave **nunca llega al navegador**: el servidor de Vite actúa como proxy de 
 - **Ficha (modal)**: clic en una fila para ver la clasificación de la oferta o empresa y su JSON individual.
 - **Datos de ejemplo**: el botón «Ver con datos de ejemplo» carga registros **sintéticos** (empresas ficticias) para recorrer la interfaz sin gastar créditos.
 
+## Base de pruebas (Supabase)
+
+Cada búsqueda en vivo (no los datos de ejemplo) se guarda sola en una base de pruebas, desde el servidor de Vite; la clave secreta nunca llega al navegador. Sin esta configuración la app funciona igual, solo que no guarda.
+
+1. Ejecutar `db/supabase_scr_TheirStack_Create.sql` en el SQL Editor de Supabase (o con el MCP de Supabase).
+2. En Project Settings > Data API > Exposed schemas, agregar `scr`.
+3. Completar en `.env` las variables `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (también se acepta `SUPABASE_SERVICE_ROLE_KEY`), `SUPABASE_SCHEMA` y `REGISTRO_USUARIO`, y reiniciar `npm run dev`.
+
+Funciona en dos capas: `scr."SP_ConsultaRegistrar"` guarda la solicitud y la respuesta cruda en `T_Consulta` (JSON completo) y `scr."SP_ConsultaProcesar"` la normaliza en tablas de ofertas, empresas y sus relaciones. El servidor llama a ambas, en ese orden, por PostgREST (`POST /__guardar`). `SP_ConsultaProcesar(Id, Usuario)` puede reprocesar cualquier consulta ya guardada sin gastar créditos de TheirStack. El script se regenera con `db/generador`: `node generate.mjs functions.sql ../supabase_scr_TheirStack_Create.sql`.
+
 ## Estructura
 
 | Ruta | Contenido |
 |------|-----------|
+| `vite.config.ts` | Proxy hacia TheirStack y endpoint `/__guardar` que guarda cada búsqueda en la base de pruebas |
+| `src/components/SaveStatus.tsx` | Estado del guardado en la base de pruebas (guardando, guardado, error) |
+| `db/` | Script SQL del esquema `scr` y su generador (`db/generador`) |
 | `src/api/theirstack.ts` | Cliente HTTP, tipos de respuesta y mensajes de error |
 | `src/lib/options.ts` | Valores predefinidos de cada combo |
 | `src/lib/filters.ts` | Presets y traducción de filtros al cuerpo de la API |
