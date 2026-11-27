@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-27T00:00:00Z",
+  "title": "Design System: Explorador TheirStack",
+  "extensions": {
+    "colorMeta": {
+      "petrol-deep": { "role": "neutral", "displayName": "Petrol Deep", "canonical": "#0f3d4c", "tonalRamp": ["#08242e", "#0f3d4c", "#1a5265", "#2d6a7d", "#3a7282", "#7ea6b2", "#aac5cd", "#d3e1e5"] },
+      "petrol-night": { "role": "neutral", "displayName": "Petrol Night", "canonical": "#08242e", "tonalRamp": ["#08242e", "#0f3d4c", "#1a5265", "#2d6a7d", "#3a7282", "#7ea6b2", "#aac5cd", "#e8eff1"] },
+      "ground": { "role": "neutral", "displayName": "Work Ground", "canonical": "#f2f5f6", "tonalRamp": ["#14232b", "#3d5560", "#7ea6b2", "#aac5cd", "#cdd8dc", "#e8eff1", "#f2f5f6", "#ffffff"] },
+      "ink": { "role": "neutral", "displayName": "Iron Ink", "canonical": "#14232b", "tonalRamp": ["#0a141a", "#14232b", "#2a3f49", "#3d5560", "#5d7580", "#7f95a0", "#aebdc4", "#d6dfe3"] },
+      "ochre": { "role": "primary", "displayName": "Bulletin Ochre", "canonical": "#d18a1f", "tonalRamp": ["#2a1a02", "#5a3a08", "#8a5a10", "#b07418", "#d18a1f", "#e09a2e", "#ecc07a", "#f6e6cc"] },
+      "teal-series": { "role": "secondary", "displayName": "Series Teal", "canonical": "#2e8b87", "tonalRamp": ["#10302f", "#1b5553", "#237471", "#2e8b87", "#4fa29e", "#6fb5b1", "#a9d3d0", "#d6ebe9"] },
+      "critical": { "role": "tertiary", "displayName": "Critical", "canonical": "#b23a2a", "tonalRamp": ["#3a120c", "#66241a", "#8c2f22", "#b23a2a", "#c9614f", "#dd9a8e", "#f7e1dd", "#fcf1ef"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The active research question heading with its preset code." },
+      "headline": { "displayName": "Headline", "purpose": "Detail sheet title." },
+      "title": { "displayName": "Title", "purpose": "Gráfico and Cuadro captions, sheet section headings." },
+      "body": { "displayName": "Body", "purpose": "Controls, options, table cells, prose; tabular numerals." },
+      "label": { "displayName": "Label", "purpose": "Uppercase condensed field labels, table heads, tabs, buttons." },
+      "code": { "displayName": "Code", "purpose": "Raw JSON and inline code only." }
+    },
+    "shadows": [
+      { "name": "listbox-lift", "value": "0 12px 28px -8px rgb(8 36 46 / 0.28)", "purpose": "Open combo listbox only." },
+      { "name": "sheet-lift", "value": "0 30px 70px -20px rgb(8 36 46 / 0.55)", "purpose": "Detail modal only; over a 55% petrol scrim." }
+    ],
+    "motion": [
+      { "name": "ease", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "All transitions and entrances." },
+      { "name": "state-transition", "value": "120-160ms", "purpose": "Hover and color changes." },
+      { "name": "bar-grow", "value": "620ms scaleX from left", "purpose": "Chart bars on entry." },
+      { "name": "figure-rise", "value": "420ms, 60ms stagger", "purpose": "Figure cards on entry." },
+      { "name": "reduced-motion", "value": "all durations collapse to 1ms", "purpose": "prefers-reduced-motion: reduce." }
+    ],
+    "breakpoints": [
+      { "name": "figures-two-up", "value": "1180px" },
+      { "name": "rail-stacks", "value": "900px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single ochre run action per screen.",
+      "html": "<button class=\"ds-primary\">EJECUTAR BÚSQUEDA</button>",
+      "css": ".ds-primary { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 22px; border: 0; background: #d18a1f; color: #2a1a02; font: 700 16px 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; transition: background 160ms cubic-bezier(0.16,1,0.3,1), transform 160ms cubic-bezier(0.16,1,0.3,1); } .ds-primary:hover { background: #e09a2e; } .ds-primary:active { transform: translateY(1px); } .ds-primary:focus-visible { outline: 2px solid #d18a1f; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Hairline-bordered secondary action.",
+      "html": "<button class=\"ds-secondary\">COPIAR</button>",
+      "css": ".ds-secondary { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 1px solid #2d6a7d; background: #fff; color: #0f3d4c; font: 600 14px 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; } .ds-secondary:hover { background: #e8eff1; } .ds-secondary:focus-visible { outline: 2px solid #d18a1f; outline-offset: 2px; }"
+    },
+    {
+      "name": "Field Control",
+      "kind": "input",
+      "refersTo": "control",
+      "description": "Square 36px combo trigger with condensed uppercase label.",
+      "html": "<div class=\"ds-field\"><label>PAÍS</label><button class=\"ds-control\">Perú</button></div>",
+      "css": ".ds-field label { display: block; margin-bottom: 5px; font: 600 13px 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: #2d6a7d; } .ds-control { display: flex; align-items: center; width: 180px; height: 36px; padding: 0 10px; border: 1px solid #7ea6b2; background: #fff; font: 400 14px 'Barlow', system-ui, sans-serif; color: #14232b; text-align: left; cursor: pointer; transition: border-color 140ms cubic-bezier(0.16,1,0.3,1); } .ds-control:hover { border-color: #2d6a7d; } .ds-control:focus-visible { outline: 2px solid #d18a1f; outline-offset: 2px; }"
+    },
+    {
+      "name": "Filter Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Applied-filter chip with condensed key prefix; preset variant in ochre soft.",
+      "html": "<span class=\"ds-chip\"><b>PAÍS</b> Perú</span> <span class=\"ds-chip ds-chip-code\"><b>P-01</b> Datos y analítica</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid #aac5cd; background: #e8eff1; font: 400 12.5px 'Barlow', system-ui, sans-serif; color: #14232b; } .ds-chip b { font: 600 12px 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: #2d6a7d; } .ds-chip-code { border-color: #d18a1f; background: #f6e6cc; } .ds-chip-code b { color: #2a1a02; }"
+    },
+    {
+      "name": "Figure with Fuente",
+      "kind": "custom",
+      "refersTo": "figure-card",
+      "description": "Numbered bar figure closed by a Fuente note that opens the request and raw JSON.",
+      "html": "<figure class=\"ds-figure\"><h2><span class=\"ds-num\">Gráfico 1.</span> Ofertas por seniority</h2><ol class=\"ds-bars\"><li><span>Junior</span><span class=\"ds-track\"><span class=\"ds-fill\" style=\"width:100%\"></span></span><b>3</b></li><li><span>Senior</span><span class=\"ds-track\"><span class=\"ds-fill ds-fill-2\" style=\"width:66%\"></span></span><b>2</b></li></ol><p class=\"ds-fuente\"><span>Fuente: TheirStack, POST /v1/jobs/search (P-01).</span> <button>Ver solicitud y JSON</button></p></figure>",
+      "css": ".ds-figure { margin: 0; width: 320px; padding: 14px 16px 10px; background: #fff; border: 1px solid #cdd8dc; font: 400 14px 'Barlow', system-ui, sans-serif; color: #14232b; } .ds-figure h2 { margin: 0 0 12px; font: 600 18px/1.2 'Barlow Condensed', 'Arial Narrow', sans-serif; } .ds-num { color: #3a7282; font-weight: 500; } .ds-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .ds-bars li { display: grid; grid-template-columns: 80px 1fr 30px; align-items: center; gap: 10px; font-size: 13px; } .ds-bars b { text-align: right; font-weight: 600; } .ds-track { height: 12px; background: #e8eff1; } .ds-fill { display: block; height: 100%; background: #2e8b87; } .ds-fill-2 { background: #6fb5b1; } .ds-fuente { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 12px 0 0; padding-top: 8px; border-top: 1px solid #e8eff1; font-size: 12px; font-style: italic; color: #3d5560; } .ds-fuente button { padding: 0; border: 0; background: none; font: inherit; font-style: normal; font-weight: 600; color: #1a5265; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } .ds-fuente button:hover { color: #14232b; }"
+    },
+    {
+      "name": "Rail Preset List",
+      "kind": "nav",
+      "refersTo": "rail",
+      "description": "Petrol rail with mode switch and coded preset rows; current row marked with an ochre square.",
+      "html": "<nav class=\"ds-rail\"><div class=\"ds-modes\"><button aria-pressed=\"true\">OFERTAS</button><button aria-pressed=\"false\">EMPRESAS</button></div><button class=\"ds-preset\" aria-current=\"true\"><span class=\"ds-code\">P-01</span><span>Datos y analítica · Perú</span></button><button class=\"ds-preset\"><span class=\"ds-code\">P-02</span><span>Desarrollo de software · LATAM</span></button></nav>",
+      "css": ".ds-rail { width: 280px; background: #0f3d4c; color: #d3e1e5; padding-top: 22px; font: 400 14px 'Barlow', system-ui, sans-serif; } .ds-modes { display: grid; grid-template-columns: 1fr 1fr; margin: 0 24px 22px; border: 1px solid #2d6a7d; } .ds-modes button { padding: 9px 0; border: 0; background: transparent; font: 600 14px 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.06em; color: #aac5cd; cursor: pointer; } .ds-modes button[aria-pressed='true'] { background: #d3e1e5; color: #08242e; } .ds-preset { display: grid; grid-template-columns: 40px 1fr; gap: 10px; width: 100%; padding: 11px 24px; border: 0; border-top: 1px solid #1a5265; background: transparent; color: #d3e1e5; text-align: left; cursor: pointer; } .ds-preset:hover { background: #1a5265; } .ds-preset[aria-current='true'] { background: #08242e; color: #fff; } .ds-code { font: 600 13px 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.06em; color: #aac5cd; } .ds-preset[aria-current='true'] .ds-code { color: #d18a1f; }"
+    },
+    {
+      "name": "Results Table Header and Row",
+      "kind": "custom",
+      "refersTo": "table-header",
+      "description": "Wash header with condensed uppercase labels, hairline rows, numeric right-aligned.",
+      "html": "<table class=\"ds-table\"><thead><tr><th>PUESTO</th><th class=\"ds-n\">SALARIO USD/AÑO</th></tr></thead><tbody><tr tabindex=\"0\"><td><b>Analista de Datos Jr.</b></td><td class=\"ds-n\">14,400-18,000</td></tr></tbody></table>",
+      "css": ".ds-table { width: 100%; border-collapse: collapse; background: #fff; font: 400 13.5px 'Barlow', system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #14232b; } .ds-table th { padding: 9px 12px; background: #e8eff1; border-bottom: 1px solid #cdd8dc; text-align: left; font: 600 13px 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: #1a5265; white-space: nowrap; } .ds-table td { padding: 10px 12px; border-bottom: 1px solid #e8eff1; } .ds-n { text-align: right !important; } .ds-table tbody tr { cursor: pointer; } .ds-table tbody tr:hover { background: #f7f9fa; } .ds-table tbody tr:focus-visible { outline: 2px solid #d18a1f; outline-offset: -2px; }"
+    },
+    {
+      "name": "Sample Stamp",
+      "kind": "chip",
+      "refersTo": "chip-preset",
+      "description": "Ochre-soft flag marking sample data.",
+      "html": "<span class=\"ds-flag\">DATOS DE EJEMPLO</span>",
+      "css": ".ds-flag { display: inline-block; padding: 1px 7px; background: #f6e6cc; border: 1px solid #d18a1f; font: 600 12px 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: #2a1a02; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Labour-Statistics Bulletin",
+    "overview": "Every search reads as a figure in an official labour-market bulletin: numbered (\"Gráfico 1.\", \"Cuadro 4.\"), charted, and closed by a reproducible \"Fuente\" note. The system is dense, flat, and quiet. A petrol shell frames a cool work ground; one ochre accent owns every live state; teal is reserved for data series. Everything is a hairline-ruled rectangle with square corners.\n\nThe screen is built for researchers who read distributions first and rows second. Hierarchy comes from condensed uppercase captions, numerals set tabular, and tonal steps of a single petrol ramp, not from colour variety, cards-with-shadows, or ornament. The only lifted surface is the detail modal.",
+    "keyCharacteristics": [
+      "One hue family (petrol) carries the whole shell, rules, and neutral states; ochre appears only for action, selection, focus, and cost.",
+      "Zero radius everywhere; 1px hairlines are the sole divider.",
+      "Tabular numerals on the entire body (font-variant-numeric: tabular-nums).",
+      "Numbered figure captions with a Fuente footnote under every block.",
+      "Sample data is always flagged with an ochre-soft stamp."
+    ],
+    "rules": [
+      { "name": "The One Live Accent Rule", "body": "Ochre marks what is active, selected, focused, or costs credits. If an element is not one of those, it is not ochre.", "section": "colors" },
+      { "name": "The Teal Is Data Rule", "body": "Teal appears only inside a chart series. A teal button or teal label is a defect.", "section": "colors" },
+      { "name": "The Ramp-Only Rule", "body": "Shell tones come from the petrol ramp; do not introduce a second grey or blue family. Near-white one-offs (#fbfcfc, #f7f9fa) exist in the build and should be folded into the ramp, not copied.", "section": "colors" },
+      { "name": "The Caption Is Condensed Rule", "body": "Figure captions, table heads, field labels, and button text are Barlow Condensed; running data is Barlow. Do not set data cells in the condensed face.", "section": "typography" },
+      { "name": "The Tabular Rule", "body": "Numerals stay tabular on every surface; right-align numeric columns.", "section": "typography" },
+      { "name": "The Lift Is Transient Rule", "body": "Shadows belong only to surfaces that float above the page (listbox, modal). Panels, figures, and tables never get one.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do caption every data block with \"Gráfico N.\" or \"Cuadro N.\" and end it with a Fuente line that opens the request and raw JSON.",
+      "Do reserve ochre for active, selected, focused, and cost states; keep one ochre primary action per screen.",
+      "Do build new shell surfaces from the petrol ramp, paper, and hairline (#cdd8dc) only.",
+      "Do keep corners square, depth flat, and borders 1px; lift only floating surfaces.",
+      "Do set numerals tabular, right-align numeric columns, and show credit cost before any run.",
+      "Do flag sample data with the ochre-soft \"Datos de ejemplo\" stamp.",
+      "Do respect reduced motion (the build collapses all animation to 1ms) and keep easing on cubic-bezier(0.16, 1, 0.3, 1)."
+    ],
+    "donts": [
+      "Don't introduce radius, gradient fills, or shadows on panels, buttons, or cards.",
+      "Don't use teal for anything but chart series, or ochre for anything that is not live state.",
+      "Don't add KPI cards, indigo or purple accents, or a grey SaaS-dashboard look; this is a bulletin, not a dashboard.",
+      "Don't present colour as the only carrier of magnitude; keep the number and the square-size ramp.",
+      "Don't use the condensed face for body data or the mono face outside raw JSON and code."
+    ]
+  }
+}

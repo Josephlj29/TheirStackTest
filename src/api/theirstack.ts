@@ -1,0 +1,152 @@
+// Thin client over the Vite dev proxy. The proxy adds the Authorization header,
+// so this file never sees the API key.
+
+export interface Metadata {
+  total_results?: number | null;
+  total_companies?: number | null;
+  truncated_results?: number | null;
+  truncated_companies?: number | null;
+}
+
+export interface CompanyRef {
+  id?: string;
+  name: string;
+  domain?: string | null;
+  industry?: string | null;
+  country?: string | null;
+  country_code?: string | null;
+  employee_count?: number | null;
+  employee_count_range?: string | null;
+  logo?: string | null;
+  num_jobs?: number;
+  num_jobs_last_30_days?: number;
+  num_jobs_found?: number | null;
+  linkedin_url?: string | null;
+  url?: string | null;
+  founded_year?: number | null;
+  annual_revenue_usd_readable?: string | null;
+  total_funding_usd?: number | null;
+  funding_stage?: string | null;
+  city?: string | null;
+  long_description?: string | null;
+  seo_description?: string | null;
+  is_recruiting_agency?: boolean | null;
+  technology_slugs?: string[] | null;
+  technology_names?: string[] | null;
+  company_keywords?: string[] | null;
+  has_blurred_data?: boolean;
+}
+
+export interface Job {
+  id: number;
+  job_title: string;
+  normalized_title?: string | null;
+  url?: string;
+  final_url?: string | null;
+  source_url?: string | null;
+  date_posted: string;
+  discovered_at?: string;
+  company: string;
+  company_domain?: string | null;
+  company_object?: CompanyRef;
+  location?: string | null;
+  short_location?: string | null;
+  long_location?: string | null;
+  country?: string | null;
+  country_code?: string | null;
+  remote?: boolean | null;
+  hybrid?: boolean | null;
+  seniority?: string | null;
+  employment_statuses?: string[];
+  salary_string?: string | null;
+  min_annual_salary_usd?: number | null;
+  max_annual_salary_usd?: number | null;
+  avg_annual_salary_usd?: number | null;
+  technology_slugs?: string[];
+  keyword_slugs?: string[];
+  description?: string | null;
+  easy_apply?: boolean | null;
+  reposted?: boolean | null;
+  hiring_team?: { full_name?: string; role?: string; linkedin_url?: string }[] | null;
+  has_blurred_data?: boolean;
+}
+
+export type Company = CompanyRef & {
+  jobs_found?: Job[];
+  technologies_found?: { technology?: { name?: string; slug?: string; category?: string }; confidence?: string; jobs?: number }[];
+};
+
+export interface SearchResponse<T> {
+  metadata: Metadata;
+  data: T[];
+}
+
+export interface CreditBalance {
+  credits: number;
+  used_credits: number;
+  credits_left: number;
+  earliest_expiration?: string | null;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public body: unknown,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<{ data: T; ms: number }> {
+  const started = performance.now();
+  const res = await fetch(`/api${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(init?.headers ?? {}) },
+  });
+  const ms = Math.round(performance.now() - started);
+  const text = await res.text();
+  let body: unknown = text;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    /* keep raw text */
+  }
+  if (!res.ok) throw new ApiError(res.status, describeError(res.status, body), body);
+  return { data: body as T, ms };
+}
+
+/** Plain-language message for the tester; the raw body stays available in the collapsible error detail. */
+function describeError(status: number, _body: unknown): string {
+  switch (status) {
+    case 401:
+    case 403:
+      return 'No se pudo acceder al servicio de datos. Avisa al administrador del módulo.';
+    case 402:
+      return 'No quedan créditos suficientes para esta búsqueda. Avisa al administrador del módulo.';
+    case 422:
+      return 'El servicio no aceptó alguno de los filtros elegidos. Revisa los valores ingresados a mano o prueba con otros filtros.';
+    case 429:
+      return 'Se hicieron demasiadas búsquedas seguidas. Espera un minuto y vuelve a intentarlo.';
+    default:
+      return `El servicio de datos respondió con un error (código ${status}). Intenta de nuevo en unos minutos.`;
+  }
+}
+
+export function search<T>(endpoint: string, body: Record<string, unknown>) {
+  return call<SearchResponse<T>>(endpoint, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function creditBalance() {
+  return call<CreditBalance>('/v1/billing/credit-balance');
+}
+
+export async function keyConfigured(): Promise<boolean> {
+  try {
+    const res = await fetch('/__key-status');
+    const json = (await res.json()) as { configured: boolean };
+    return json.configured;
+  } catch {
+    return false;
+  }
+}

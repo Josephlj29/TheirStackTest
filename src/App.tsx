@@ -1,0 +1,405 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ApiError, creditBalance, keyConfigured, search, type Company, type CreditBalance, type Job } from './api/theirstack';
+import { companyDistributions, jobDistributions } from './lib/classify';
+import { DEFAULT_FILTERS, ENDPOINT, PRESETS, applyPreset, toRequestBody, type Filters, type Mode } from './lib/filters';
+import { SAMPLE_COMPANIES, SAMPLE_JOBS } from './lib/sample';
+import { downloadCsv, readSelection, writeSelection } from './lib/fields';
+import { BarFigure, Fuente } from './components/Figures';
+import { DetailSheet, type DetailItem } from './components/DetailSheet';
+import { FieldsSheet, useResponseFields } from './components/FieldsSheet';
+import { Columns, Download } from './components/Icons';
+import { FilterPanel } from './components/FilterPanel';
+import { JsonView } from './components/JsonView';
+import { MethodNote } from './components/MethodNote';
+import { ParamsSheet } from './components/ParamsSheet';
+import { Rail } from './components/Rail';
+import { CompaniesTable, JobsTable, MagnitudeKey } from './components/ResultsTable';
+import { SourceSheet, type SourceRecord } from './components/SourceSheet';
+
+interface Result {
+  source: SourceRecord;
+  jobs: Job[];
+  companies: Company[];
+  total?: number | null;
+  page: number;
+}
+
+interface ErrorState {
+  message: string;
+  status?: number;
+  body?: unknown;
+}
+
+/** Manual API parameters (typed in the params sheet) win over what the combos produce. */
+function effectiveBody(mode: Mode, f: Filters, page: number, overrides: Record<string, unknown>): Record<string, unknown> {
+  const body = { ...toRequestBody(mode, f, page), ...overrides };
+  return page > 0 ? { ...body, page } : body;
+}
+
+const FIRST_PRESET: Record<Mode, string> = { jobs: 'P-01', companies: 'E-01' };
+
+function sameFilters(a: Filters, b: Filters) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export default function App() {
+  const [mode, setMode] = useState<Mode>('jobs');
+  const [presetCode, setPresetCode] = useState<Record<Mode, string | null>>({ ...FIRST_PRESET });
+  const [filters, setFilters] = useState<Record<Mode, Filters>>({
+    jobs: applyPreset(PRESETS.find((p) => p.code === FIRST_PRESET.jobs)!),
+    companies: applyPreset(PRESETS.find((p) => p.code === FIRST_PRESET.companies)!),
+  });
+  const [results, setResults] = useState<Record<Mode, Result | null>>({ jobs: null, companies: null });
+  const [view, setView] = useState<'table' | 'json'>('table');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<ErrorState | null>(null);
+  const [keyOk, setKeyOk] = useState<boolean | null>(null);
+  const [credits, setCredits] = useState<CreditBalance | null>(null);
+  const [detail, setDetail] = useState<DetailItem | null>(null);
+  const [source, setSource] = useState<SourceRecord | null>(null);
+  const [overrides, setOverrides] = useState<Record<Mode, Record<string, unknown>>>({ jobs: {}, companies: {} });
+  const [paramsOpen, setParamsOpen] = useState(false);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
+  const [selectedFields, setSelectedFields] = useState<Record<Mode, string[]>>(readSelection);
+
+  const f = filters[mode];
+  const preset = PRESETS.find((p) => p.code === presetCode[mode]) ?? null;
+  const modified = preset ? !sameFilters(applyPreset(preset), f) : false;
+  const result = results[mode];
+  const modeOverrides = overrides[mode];
+  const fieldsState = useResponseFields(mode);
+  const selected = selectedFields[mode];
+
+  useEffect(() => writeSelection(selectedFields), [selectedFields]);
+
+  const refreshCredits = useCallback(async () => {
+    try {
+      const { data } = await creditBalance();
+      setCredits(data);
+    } catch {
+      setCredits(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    keyConfigured().then((ok) => {
+      setKeyOk(ok);
+      if (ok) refreshCredits();
+    });
+  }, [refreshCredits]);
+
+  const pendingRequest = useMemo<SourceRecord>(
+    () => ({ endpoint: ENDPOINT[mode], body: effectiveBody(mode, f, 0, modeOverrides) }),
+    [mode, f, modeOverrides],
+  );
+
+  const run = async (page = 0) => {
+    const body = effectiveBody(mode, f, page, modeOverrides);
+    const endpoint = ENDPOINT[mode];
+    setLoading(true);
+    setError(null);
+    try {
+      const { data, ms } = await search<Job | Company>(endpoint, body);
+      const rows = data.data ?? [];
+      setResults((r) => {
+        const prev = page > 0 ? r[mode] : null;
+        const jobs = mode === 'jobs' ? [...(prev?.jobs ?? []), ...(rows as Job[])] : [];
+        const companies = mode === 'companies' ? [...(prev?.companies ?? []), ...(rows as Company[])] : [];
+        return {
+          ...r,
+          [mode]: {
+            source: { endpoint, body, response: data, ms, at: new Date(), rows: rows.length },
+            jobs,
+            companies,
+            total: mode === 'jobs' ? data.metadata?.total_results : data.metadata?.total_companies ?? data.metadata?.total_results,
+            page,
+          },
+        };
+      });
+      if (keyOk) refreshCredits();
+    } catch (e) {
+      if (e instanceof ApiError) setError({ message: e.message, status: e.status, body: e.body });
+      else setError({ message: 'No se pudo conectar con el servicio de datos. Intenta de nuevo o avisa al administrador del módulo.' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadSample = () => {
+    const data = mode === 'jobs' ? SAMPLE_JOBS : SAMPLE_COMPANIES;
+    setError(null);
+    setResults((r) => ({
+      ...r,
+      [mode]: {
+        source: { endpoint: ENDPOINT[mode], body: pendingRequest.body, response: data, at: new Date(), rows: data.data.length, sample: true },
+        jobs: mode === 'jobs' ? (data.data as Job[]) : [],
+        companies: mode === 'companies' ? (data.data as Company[]) : [],
+        total: null,
+        page: 0,
+      },
+    }));
+  };
+
+  const choosePreset = (code: string) => {
+    const p = PRESETS.find((x) => x.code === code);
+    if (!p) return;
+    setPresetCode((c) => ({ ...c, [p.mode]: code }));
+    setFilters((all) => ({ ...all, [p.mode]: applyPreset(p) }));
+  };
+
+  const changeMode = (m: Mode) => {
+    setMode(m);
+    setError(null);
+  };
+
+  const setOverride = (name: string, value: unknown) =>
+    setOverrides((all) => {
+      const next = { ...all[mode] };
+      if (value === undefined) delete next[name];
+      else next[name] = value;
+      return { ...all, [mode]: next };
+    });
+
+  const clearOverrides = () => setOverrides((all) => ({ ...all, [mode]: {} }));
+
+  const resetFilters = () => {
+    clearOverrides();
+    setFilters((all) => ({ ...all, [mode]: preset ? applyPreset(preset) : DEFAULT_FILTERS[mode] }));
+  };
+
+  const shortFuente = (r: Result) =>
+    `TheirStack, POST ${r.source.endpoint}${preset ? ` (${preset.code})` : ''}${r.source.sample ? ', datos de ejemplo' : ''}`;
+
+  const fuenteText = (r: Result) => {
+    const when = (r.source.at ?? new Date()).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
+    const count = mode === 'jobs' ? r.jobs.length : r.companies.length;
+    const code = preset ? `${preset.code} · ` : '';
+    return `${code}TheirStack, POST ${r.source.endpoint}, ${count} registros, ${when}${r.source.sample ? ' (datos de ejemplo)' : ''}`;
+  };
+
+  const rows = result ? (mode === 'jobs' ? result.jobs.length : result.companies.length) : 0;
+  const pageSize = typeof pendingRequest.body.limit === 'number' ? pendingRequest.body.limit : f.limit;
+  const lastPageFull = result ? (result.source.rows ?? 0) >= pageSize : false;
+
+  return (
+    <div className="app">
+      <Rail
+        mode={mode}
+        activePreset={presetCode[mode]}
+        credits={credits}
+        onMode={changeMode}
+        onPreset={choosePreset}
+      />
+
+      <main className="work">
+        <header className="question">
+          <div>
+            <h1>
+              {preset && <span className="code">{preset.code}</span>}
+              {preset ? preset.question : mode === 'jobs' ? 'Búsqueda libre de ofertas' : 'Búsqueda libre de empresas'}
+            </h1>
+            <p>
+              {mode === 'jobs' ? 'Ofertas de empleo publicadas en portales y sitios de carrera.' : 'Empresas según las ofertas que publican.'}
+              {modified && ' Ajustaste los filtros del preset.'}
+            </p>
+          </div>
+        </header>
+
+        <MethodNote />
+
+        <FilterPanel
+          mode={mode}
+          filters={f}
+          preset={preset}
+          creditsLeft={credits?.credits_left ?? null}
+          loading={loading}
+          onChange={(next) => setFilters((all) => ({ ...all, [mode]: next }))}
+          onReset={resetFilters}
+          onRun={() => run(0)}
+          overrideCount={Object.keys(modeOverrides).length}
+          onShowRequest={() => setSource(pendingRequest)}
+          onShowParams={() => setParamsOpen(true)}
+          onShowFields={() => setFieldsOpen(true)}
+          fieldCount={fieldsState.fields?.length ?? null}
+          liveDisabled={keyOk === false}
+        />
+
+        {error && (
+          <section className="state error" role="alert">
+            <h2>La búsqueda no se completó{error.status ? ` (error ${error.status})` : ''}</h2>
+            <p>{error.message}</p>
+            {error.body !== undefined && error.body !== null && (
+              <details className="error-detail">
+                <summary>Ver detalle técnico</summary>
+                <JsonView value={error.body} short label="Detalle técnico del error" filename="error.json" />
+              </details>
+            )}
+          </section>
+        )}
+
+        {!result && !error && (
+          <section className="state">
+            {keyOk === false ? (
+              <>
+                <h2>La búsqueda en vivo aún no está disponible</h2>
+                <p>El administrador del módulo debe habilitarla. Mientras tanto puedes recorrer la interfaz con datos de ejemplo.</p>
+              </>
+            ) : (
+              <>
+                <h2>Elige una pregunta y ejecuta la búsqueda</h2>
+                <p>Los filtros arman la búsqueda por ti. Antes de ejecutar, el medidor te indica cuántos créditos va a usar.</p>
+              </>
+            )}
+            <div className="actions">
+              <button type="button" className="secondary" onClick={loadSample}>
+                Ver con datos de ejemplo
+              </button>
+            </div>
+          </section>
+        )}
+
+        {result && rows === 0 && !error && (
+          <section className="state">
+            <h2>Ningún registro coincide</h2>
+            <p>Prueba ampliar la antigüedad, quitar seniority o modalidad, o sumar países. La búsqueda vacía no consumió créditos.</p>
+            <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
+          </section>
+        )}
+
+        {result && rows > 0 && (
+          <>
+            <div className="figures" key={`${mode}-${result.source.at?.getTime()}`}>
+              {mode === 'jobs' ? (
+                <JobFigures jobs={result.jobs} fuente={shortFuente(result)} onSource={() => setSource(result.source)} />
+              ) : (
+                <CompanyFigures companies={result.companies} fuente={shortFuente(result)} onSource={() => setSource(result.source)} />
+              )}
+            </div>
+
+            <section className="cuadro" aria-labelledby="cuadro-title">
+              <div className="cuadro-head">
+                <div>
+                  <h2 id="cuadro-title">
+                    <span className="num">Cuadro 4.</span> {mode === 'jobs' ? 'Ofertas encontradas' : 'Empresas encontradas'} ({rows})
+                    {result.source.sample && <span className="sample-flag">Datos de ejemplo</span>}
+                  </h2>
+                  <p className="meta">
+                    {result.total != null ? `${result.total.toLocaleString('es-PE')} en total en TheirStack · ` : ''}
+                    Haz clic en una fila para ver su clasificación.
+                  </p>
+                </div>
+                <div className="head-tools">
+                  <button type="button" className="text-button" onClick={() => setFieldsOpen(true)}>
+                    <Columns />
+                    Campos disponibles{fieldsState.fields ? ` (${fieldsState.fields.length})` : ''}
+                  </button>
+                <div className="tabs" role="tablist" aria-label="Vista del resultado">
+                  <button type="button" role="tab" className="tab" aria-selected={view === 'table'} onClick={() => setView('table')}>
+                    Tabla
+                  </button>
+                  <button type="button" role="tab" className="tab" aria-selected={view === 'json'} onClick={() => setView('json')}>
+                    JSON crudo
+                  </button>
+                </div>
+                </div>
+              </div>
+
+              {view === 'table' ? (
+                mode === 'jobs' ? (
+                  <JobsTable jobs={result.jobs} selected={selected} onOpen={(job) => setDetail({ kind: 'job', job })} />
+                ) : (
+                  <CompaniesTable companies={result.companies} selected={selected} onOpen={(company) => setDetail({ kind: 'company', company })} />
+                )
+              ) : (
+                <JsonView value={result.source.response} label="Respuesta cruda del servicio" filename={`${mode}-respuesta.json`} />
+              )}
+
+              <div className="cuadro-foot">
+                <div>
+                  {view === 'table' && <MagnitudeKey />}
+                  <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
+                </div>
+                <div className="foot-actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={rows === 0}
+                    onClick={() => downloadCsv(mode, mode === 'jobs' ? result.jobs : result.companies, selected)}
+                  >
+                    <Download />
+                    Descargar CSV
+                  </button>
+                  {!result.source.sample && lastPageFull && (
+                    <button type="button" className="secondary" disabled={loading} onClick={() => run(result.page + 1)}>
+                      Cargar {pageSize} más ({pageSize} créditos)
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+
+      {detail && <DetailSheet item={detail} onClose={() => setDetail(null)} />}
+      {paramsOpen && (
+        <ParamsSheet
+          mode={mode}
+          endpoint={ENDPOINT[mode]}
+          body={pendingRequest.body}
+          overrides={modeOverrides}
+          onOverride={setOverride}
+          onClearOverrides={clearOverrides}
+          onClose={() => setParamsOpen(false)}
+        />
+      )}
+      {fieldsOpen && (
+        <FieldsSheet
+          mode={mode}
+          state={fieldsState}
+          selected={selected}
+          sampleRow={(mode === 'jobs' ? result?.jobs[0] : result?.companies[0]) ?? null}
+          onChange={(next) => setSelectedFields((all) => ({ ...all, [mode]: next }))}
+          onClose={() => setFieldsOpen(false)}
+        />
+      )}
+      {source && <SourceSheet source={source} onClose={() => setSource(null)} />}
+    </div>
+  );
+}
+
+function JobFigures({ jobs, fuente, onSource }: { jobs: Job[]; fuente: string; onSource: () => void }) {
+  const d = useMemo(() => jobDistributions(jobs), [jobs]);
+  return (
+    <>
+      <BarFigure number={1} title="Ofertas por seniority" buckets={d.seniority} fuente={fuente} onSource={onSource} />
+      <BarFigure number={2} title="Ofertas por modalidad" buckets={d.workplace} fuente={fuente} onSource={onSource} />
+      <BarFigure
+        number={3}
+        title="Tecnologías más pedidas"
+        buckets={d.technologies}
+        fuente={fuente}
+        onSource={onSource}
+        empty="El servicio no detectó tecnologías en estas ofertas."
+      />
+    </>
+  );
+}
+
+function CompanyFigures({ companies, fuente, onSource }: { companies: Company[]; fuente: string; onSource: () => void }) {
+  const d = useMemo(() => companyDistributions(companies), [companies]);
+  return (
+    <>
+      <BarFigure number={1} title="Empresas por industria" buckets={d.industry} fuente={fuente} onSource={onSource} />
+      <BarFigure number={2} title="Empresas por tamaño" buckets={d.size} fuente={fuente} onSource={onSource} />
+      <BarFigure
+        number={3}
+        title="Tecnologías que usan"
+        buckets={d.technologies}
+        fuente={fuente}
+        onSource={onSource}
+        empty="Sin tecnologías detectadas para estas empresas."
+      />
+    </>
+  );
+}

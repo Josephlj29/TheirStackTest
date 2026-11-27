@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Explorador TheirStack</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Public+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{--g:#24382e;--bg:#eef1ef;--red:#c8312b;--blue:#3a5ba0;--ink:#1d1d1b;--mute:#5d6a63;--line:#d3dad5}
+*{box-sizing:border-box}
+html,body{width:1440px;height:900px;overflow:hidden;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 14px/1.4 "Public Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.top{height:64px;background:var(--g);color:#eaf0ec;display:flex;align-items:center;padding:0 24px;gap:40px}
+.brand{font-size:18px;font-weight:700;letter-spacing:.01em}
+.modes{display:flex;gap:4px;height:64px}
+.modes a{display:flex;align-items:center;padding:0 16px;font-weight:500;color:#b9c7be;border-bottom:3px solid transparent;margin-top:3px}
+.modes a.on{color:#fff;border-bottom-color:var(--red)}
+.credits{margin-left:auto;font-size:13px;color:#b9c7be}
+.credits b{color:#fff;font-weight:600}
+.search{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px 16px}
+.row{display:grid;grid-template-columns:1.7fr 1fr 1.2fr 1.2fr 1.2fr 1.4fr .8fr;gap:12px}
+label{display:block;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:4px}
+select{width:100%;height:36px;border:1px solid #b9c3bc;border-radius:2px;background:#fff;font:inherit;color:var(--ink);padding:0 8px}
+.act{display:flex;align-items:center;gap:16px;margin-top:14px}
+.btn{height:38px;padding:0 20px;background:var(--red);color:#fff;border:0;border-radius:2px;font:600 14px "Public Sans",sans-serif}
+.note{color:var(--mute);font-size:13px}
+.act a{margin-left:auto;color:var(--blue);font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+.main{display:grid;grid-template-columns:1fr 400px;gap:24px;padding:18px 24px 0}
+.head{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid #b9c3bc;margin-bottom:12px}
+.head h1{font-size:16px;font-weight:700;margin:0 0 8px}
+.head h1 span{font-weight:400;color:var(--mute)}
+.tabs{display:flex;gap:2px}
+.tabs a{padding:6px 14px;font-weight:500;color:var(--mute);border:1px solid transparent;border-bottom:0;margin-bottom:-1px;border-radius:2px 2px 0 0}
+.tabs a.on{background:var(--bg);color:var(--ink);border-color:#b9c3bc;box-shadow:inset 0 -1px 0 var(--bg)}
+.card{display:grid;grid-template-columns:150px 1fr 150px;background:#fff;border:1px solid var(--line);border-top:2px solid var(--red);border-radius:2px;margin-bottom:10px;height:118px}
+.sig{border-right:1px solid rgba(58,91,160,.3);padding:12px 14px;font-family:"Courier Prime",monospace;display:flex;flex-direction:column;gap:3px}
+.sig small{font:600 10px "Public Sans",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.sig b{font-size:15px;font-weight:700;color:var(--ink);line-height:1.25}
+.sig i{font-style:normal;font-size:13px;color:var(--red);margin-top:auto}
+.body{padding:10px 16px 0;display:flex;flex-direction:column}
+.body h2{font-size:17px;font-weight:600;margin:0;line-height:1.3}
+.meta{color:var(--mute);font-size:13px;margin-top:1px}
+.meta b{color:var(--ink);font-weight:600}
+.tags{display:flex;gap:6px;margin:8px 0 7px}
+.tags span{font-size:12px;padding:1px 8px;border:1px solid rgba(58,91,160,.45);border-radius:2px;color:var(--blue);background:#f7f9fd}
+.xref{border-top:1px solid rgba(58,91,160,.25);padding-top:5px;font-size:12px;color:var(--mute)}
+.xref u{color:var(--blue);text-underline-offset:2px}
+.side{border-left:1px solid rgba(58,91,160,.3);padding:12px 14px;text-align:right;display:flex;flex-direction:column}
+.sal{font-weight:600;font-size:14px}
+.sal.n{color:var(--mute);font-weight:400}
+.side em{font-style:normal;color:var(--mute);font-size:12px}
+.side .go{margin-top:auto;margin-bottom:2px;font-size:12px;font-weight:600;color:var(--red)}
+.panel{background:#fff;border:1px solid var(--line);border-top:2px solid var(--red);border-radius:2px;padding:14px 18px 6px;align-self:start;margin-top:41px}
+.panel h3{margin:0 0 2px;font-size:16px;font-weight:700}
+.panel p{margin:0 0 6px;color:var(--mute);font-size:12px}
+.grp{border-top:1px solid rgba(58,91,160,.25);padding:12px 0 8px}
+.grp h4{margin:0 0 8px;font:600 11px "Public Sans",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.bar{display:grid;grid-template-columns:84px 1fr 26px;align-items:center;gap:10px;margin-bottom:7px;font-size:13px}
+.bar div{height:8px;background:#e6ebe8;border-radius:1px}
+.bar div i{display:block;height:100%;background:var(--g)}
+.bar.hot div i{background:var(--red)}
+.bar span:last-child{text-align:right;font-weight:600}
+.bar code{font-family:"Courier Prime",monospace;font-size:13px}
+</style></head>
+<body>
+<header class="top"><div class="brand">Explorador TheirStack</div>
+<nav class="modes"><a class="on">Ofertas</a><a>Empresas</a></nav>
+<div class="credits">Saldo <b>175 / 200</b> créditos</div></header>
+
+<section class="search">
+<div class="row">
+<div><label>Preset</label><select><option>Datos y analítica · Perú</option></select></div>
+<div><label>País</label><select><option>Perú</option></select></div>
+<div><label>Antigüedad</label><select><option>Últimos 30 días</option></select></div>
+<div><label>Seniority</label><select><option>Junior, Mid</option></select></div>
+<div><label>Modalidad</label><select><option>Remoto, Híbrido</option></select></div>
+<div><label>Tecnología</label><select><option>python, power-bi</option></select></div>
+<div><label>Resultados</label><select><option>25</option></select></div>
+</div>
+<div class="act"><button class="btn">Ejecutar búsqueda</button><span class="note">usará hasta 25 créditos</span><a>Ver cuerpo de la solicitud</a></div>
+</section>
+
+<main class="main">
+<section>
+<div class="head"><h1>25 fichas <span>· Datos de ejemplo</span></h1><div class="tabs"><a class="on">Fichas</a><a>JSON crudo</a></div></div>
+
+<article class="card"><div class="sig"><small>Signatura</small><b>JR · HIB<br>PE-LIM</b><i>DAT-0412</i></div>
+<div class="body"><h2>Analista de Datos Jr.</h2><div class="meta"><b>Andina Retail S.A.</b> · Lima · hace 2 días</div>
+<div class="tags"><span>python</span><span>sql</span><span>power-bi</span></div>
+<div class="xref">Véase también: <u>3 ofertas más de Andina Retail S.A.</u></div></div>
+<div class="side"><span class="sal">USD 14 400–18 000</span><em>por año</em><span class="go">Ver ficha →</span></div></article>
+
+<article class="card"><div class="sig"><small>Signatura</small><b>MID · REM<br>PE-REM</b><i>DAT-0413</i></div>
+<div class="body"><h2>Data Engineer</h2><div class="meta"><b>Banco Pacífico Sur</b> · Remoto · hace 3 días</div>
+<div class="tags"><span>python</span><span>spark</span><span>airflow</span></div>
+<div class="xref">Véase también: <u>2 ofertas más de Banco Pacífico Sur</u></div></div>
+<div class="side"><span class="sal">USD 30 000–38 000</span><em>por año</em><span class="go">Ver ficha →</span></div></article>
+
+<article class="card"><div class="sig"><small>Signatura</small><b>MID · HIB<br>PE-AQP</b><i>DAT-0414</i></div>
+<div class="body"><h2>BI Developer (Power BI)</h2><div class="meta"><b>NovaLog Perú</b> · Arequipa · hace 5 días</div>
+<div class="tags"><span>power-bi</span><span>sql</span><span>dax</span></div>
+<div class="xref">Véase también: <u>1 oferta más de NovaLog Perú</u></div></div>
+<div class="side"><span class="sal n">Sin salario</span><em>no informado</em><span class="go">Ver ficha →</span></div></article>
+
+<article class="card"><div class="sig"><small>Signatura</small><b>SR · REM<br>PE-REM</b><i>DAT-0415</i></div>
+<div class="body"><h2>Científico de Datos</h2><div class="meta"><b>Grupo Lumen Salud</b> · Senior · Remoto · hace 6 días</div>
+<div class="tags"><span>python</span><span>scikit-learn</span><span>sql</span></div>
+<div class="xref">Véase también: <u>4 ofertas más de Grupo Lumen Salud</u></div></div>
+<div class="side"><span class="sal">USD 42 000–55 000</span><em>por año</em><span class="go">Ver ficha →</span></div></article>
+
+<article class="card"><div class="sig"><small>Signatura</small><b>JR · PRE<br>PE-CJM</b><i>DAT-0416</i></div>
+<div class="body"><h2>Analista de Inteligencia Comercial</h2><div class="meta"><b>Minera Cordillera</b> · Cajamarca · hace 8 días</div>
+<div class="tags"><span>power-bi</span><span>excel</span><span>sql</span></div>
+<div class="xref">Véase también: <u>2 ofertas más de Minera Cordillera</u></div></div>
+<div class="side"><span class="sal n">Sin salario</span><em>no informado</em><span class="go">Ver ficha →</span></div></article>
+</section>
+
+<aside class="panel"><h3>Clasificación</h3><p>25 fichas · conteo por encabezamiento</p>
+<div class="grp"><h4>Seniority</h4>
+<div class="bar hot"><span>Junior</span><div><i style="width:88%"></i></div><span>11</span></div>
+<div class="bar"><span>Mid</span><div><i style="width:72%"></i></div><span>9</span></div>
+<div class="bar"><span>Senior</span><div><i style="width:40%"></i></div><span>5</span></div></div>
+<div class="grp"><h4>Modalidad</h4>
+<div class="bar hot"><span>Híbrido</span><div><i style="width:96%"></i></div><span>12</span></div>
+<div class="bar"><span>Remoto</span><div><i style="width:72%"></i></div><span>9</span></div>
+<div class="bar"><span>Presencial</span><div><i style="width:32%"></i></div><span>4</span></div></div>
+<div class="grp"><h4>Tecnologías principales</h4>
+<div class="bar hot"><code>python</code><div><i style="width:100%"></i></div><span>18</span></div>
+<div class="bar"><code>sql</code><div><i style="width:89%"></i></div><span>16</span></div>
+<div class="bar"><code>power-bi</code><div><i style="width:78%"></i></div><span>14</span></div>
+<div class="bar"><code>excel</code><div><i style="width:50%"></i></div><span>9</span></div></div>
+</aside>
+</main>
+</body></html>
