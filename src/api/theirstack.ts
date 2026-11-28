@@ -1,6 +1,8 @@
 // Thin client over the Vite dev proxy. The proxy adds the Authorization header,
 // so this file never sees the API key.
 
+import type { ProviderId } from '../providers/types';
+
 export interface Metadata {
   total_results?: number | null;
   total_companies?: number | null;
@@ -98,7 +100,13 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<{ data: T; ms: number }> {
+interface CallResult<T> {
+  data: T;
+  ms: number;
+  headers: Headers;
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<CallResult<T>> {
   const started = performance.now();
   const res = await fetch(`/api${path}`, {
     ...init,
@@ -113,7 +121,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<{ data: T; ms:
     /* keep raw text */
   }
   if (!res.ok) throw new ApiError(res.status, describeError(res.status, body), body);
-  return { data: body as T, ms };
+  return { data: body as T, ms, headers: res.headers };
 }
 
 /** Plain-language message for the tester; the raw body stays available in the collapsible error detail. */
@@ -133,8 +141,30 @@ function describeError(status: number, _body: unknown): string {
   }
 }
 
-export function search<T>(endpoint: string, body: Record<string, unknown>) {
-  return call<SearchResponse<T>>(endpoint, { method: 'POST', body: JSON.stringify(body) });
+function numericHeader(headers: Headers, name: string): number | null {
+  const raw = headers.get(name);
+  if (raw === null || raw.trim() === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+export interface SearchResult<T> {
+  data: SearchResponse<T>;
+  ms: number;
+  /** Credits this response charged, from the billing headers; null when missing. */
+  creditsCharged: number | null;
+  /** Balance left after the charge; null when missing. */
+  creditsRemaining: number | null;
+}
+
+export async function search<T>(endpoint: string, body: Record<string, unknown>): Promise<SearchResult<T>> {
+  const { data, ms, headers } = await call<SearchResponse<T>>(endpoint, { method: 'POST', body: JSON.stringify(body) });
+  return {
+    data,
+    ms,
+    creditsCharged: numericHeader(headers, 'X-Credits-Charged'),
+    creditsRemaining: numericHeader(headers, 'X-Credits-Remaining'),
+  };
 }
 
 export function creditBalance() {
@@ -142,17 +172,25 @@ export function creditBalance() {
 }
 
 export interface ServiceStatus {
+  /** TheirStack key present (kept for compatibility; same as providers.theirstack). */
   configured: boolean;
   storageConfigured: boolean;
+  /** Whether the server holds credentials for each provider. */
+  providers: Partial<Record<ProviderId, boolean>>;
 }
 
 export async function serviceStatus(): Promise<ServiceStatus> {
   try {
     const res = await fetch('/__key-status');
     const json = (await res.json()) as Partial<ServiceStatus>;
-    return { configured: json.configured === true, storageConfigured: json.storageConfigured === true };
+    const configured = json.configured === true;
+    return {
+      configured,
+      storageConfigured: json.storageConfigured === true,
+      providers: { theirstack: configured, ...(json.providers ?? {}) },
+    };
   } catch {
-    return { configured: false, storageConfigured: false };
+    return { configured: false, storageConfigured: false, providers: {} };
   }
 }
 

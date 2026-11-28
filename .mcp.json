@@ -3,6 +3,23 @@
     "supabase": {
       "type": "http",
       "url": "https://mcp.supabase.com/mcp?project_ref=dkgdaqiwfjthjhwyercz&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching%2Cfeedback%2Cnotebooks"
+    },
+    "enrich-layer": {
+      "type": "stdio",
+      "command": "cmd",
+      "args": [
+        "/c",
+        "npx",
+        "-y",
+        "@enrichlayer/mcp-server"
+      ],
+      "env": {
+        "ENRICH_LAYER_API_KEY": "${ENRICH_LAYER_API_KEY}"
+      }
+    },
+    "crustdata": {
+      "type": "http",
+      "url": "https://mcp.crustdata.com/mcp"
     }
   }
 }

@@ -1,18 +1,23 @@
+import type { CSSProperties } from 'react';
 import type { CreditBalance } from '../api/theirstack';
 import { PRESETS, type Mode } from '../lib/filters';
+import { formatCredits, type CatalogGroup, type Operation } from '../lib/openapiCatalog';
+import { formatUsd, usdPerCredit, type PricingPlan } from '../lib/pricing';
+import type { ProviderDefinition, ProviderId } from '../providers/types';
 
-interface Props {
-  mode: Mode;
-  activePreset: string | null;
-  credits: CreditBalance | null;
-  onMode: (m: Mode) => void;
-  onPreset: (code: string) => void;
+// The rail has a fixed top (brand + provider switcher) and a slot. The active workspace fills
+// the slot with its own navigation and credits through a portal, so each workspace keeps its
+// state (presets, operations, results) while the shell stays provider-agnostic.
+
+interface RailProps {
+  providers: ProviderDefinition[];
+  active: ProviderDefinition;
+  onProvider: (id: ProviderId) => void;
+  /** Receives the element where the active workspace renders its navigation. */
+  slotRef: (el: HTMLDivElement | null) => void;
 }
 
-export function Rail({ mode, activePreset, credits, onMode, onPreset }: Props) {
-  const presets = PRESETS.filter((p) => p.mode === mode);
-  const leftPct = credits ? (credits.credits_left / Math.max(credits.credits, 1)) * 100 : 0;
-
+export function Rail({ providers, active, onProvider, slotRef }: RailProps) {
   return (
     <aside className="rail" aria-label="Navegación">
       <div className="rail-brand">
@@ -20,6 +25,59 @@ export function Rail({ mode, activePreset, credits, onMode, onPreset }: Props) {
         <span>Submódulo de Integra · BSG Institute</span>
       </div>
 
+      <h2 className="rail-heading provider-heading" id="provider-heading">
+        Proveedor
+      </h2>
+      {providers.length > 2 ? (
+        <div className="provider-select control-wrap">
+          <select
+            className="control has-value"
+            aria-labelledby="provider-heading"
+            value={active.id}
+            onChange={(e) => onProvider(e.target.value as ProviderId)}
+          >
+            {providers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <div className="providers" role="group" aria-labelledby="provider-heading" style={{ '--n': providers.length } as CSSProperties}>
+          {providers.map((p) => (
+            <button key={p.id} type="button" aria-pressed={p.id === active.id} onClick={() => onProvider(p.id)}>
+              {p.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="provider-tagline">{active.tagline}</p>
+
+      <div className="rail-slot" ref={slotRef} />
+    </aside>
+  );
+}
+
+// ---------- TheirStack navigation ----------
+
+interface TheirStackRailProps {
+  mode: Mode;
+  activePreset: string | null;
+  credits: CreditBalance | null;
+  /** Credits spent by searches since the page was opened. */
+  sessionCredits: number;
+  plan: PricingPlan;
+  onMode: (m: Mode) => void;
+  onPreset: (code: string) => void;
+}
+
+export function TheirStackRailBody({ mode, activePreset, credits, sessionCredits, plan, onMode, onPreset }: TheirStackRailProps) {
+  const presets = PRESETS.filter((p) => p.mode === mode);
+  const leftPct = credits ? (credits.credits_left / Math.max(credits.credits, 1)) * 100 : 0;
+
+  return (
+    <>
       <div className="modes" role="group" aria-label="Qué buscar">
         <button type="button" aria-pressed={mode === 'jobs'} onClick={() => onMode('jobs')}>
           Ofertas
@@ -49,20 +107,123 @@ export function Rail({ mode, activePreset, credits, onMode, onPreset }: Props) {
         ))}
       </ul>
 
-      {credits && (
+      {(credits || sessionCredits > 0) && (
         <div className="rail-credits">
-          <div className="figure-number">
-            {credits.credits_left.toLocaleString('es-PE')} <small>/ {credits.credits.toLocaleString('es-PE')} créditos</small>
-          </div>
-          <div className="capacity" aria-hidden="true">
-            <i style={{ width: `${leftPct}%` }} />
-          </div>
-          <p>
-            {credits.used_credits.toLocaleString('es-PE')} usados
-            {credits.earliest_expiration ? ` · vencen el ${new Date(credits.earliest_expiration).toLocaleDateString('es-PE')}` : ''}
-          </p>
+          {credits && (
+            <>
+              <div className="figure-number">
+                {credits.credits_left.toLocaleString('es-PE')} <small>/ {credits.credits.toLocaleString('es-PE')} créditos</small>
+              </div>
+              <div className="capacity" aria-hidden="true">
+                <i style={{ width: `${leftPct}%` }} />
+              </div>
+              <p>
+                {credits.used_credits.toLocaleString('es-PE')} usados
+                {credits.earliest_expiration ? ` · vencen el ${new Date(credits.earliest_expiration).toLocaleDateString('es-PE')}` : ''}
+              </p>
+            </>
+          )}
+          {sessionCredits > 0 && <SessionLine credits={sessionCredits} plan={plan} />}
         </div>
       )}
-    </aside>
+    </>
+  );
+}
+
+function SessionLine({ credits, plan }: { credits: number; plan: PricingPlan }) {
+  return (
+    <p className="session-credits">
+      Créditos usados en esta sesión: {formatCredits(credits)}
+      {plan.usd > 0 ? ` (≈ ${formatUsd(credits * usdPerCredit(plan))})` : ''}
+    </p>
+  );
+}
+
+// ---------- Catalog navigation ----------
+
+export type CatalogRailStatus = 'loading' | 'error' | 'ready';
+
+interface CatalogRailProps {
+  status: CatalogRailStatus;
+  groups: CatalogGroup[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onRetry: () => void;
+  /** Credits left according to the provider's balance; null when unknown. */
+  balance: number | null;
+  sessionCredits: number;
+  plan: PricingPlan;
+}
+
+function costTag(op: Operation): string | null {
+  if (op.costCredits === null) return null;
+  return `${formatCredits(op.costCredits)} cr.${op.perResult ? '/res.' : ''}`;
+}
+
+export function CatalogRailBody({ status, groups, selectedId, onSelect, onRetry, balance, sessionCredits, plan }: CatalogRailProps) {
+  return (
+    <>
+      {status === 'loading' && (
+        <div className="rail-skeleton" role="status" aria-label="Cargando operaciones">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <span className="skeleton" key={i} />
+          ))}
+        </div>
+      )}
+
+      {status === 'error' && (
+        <div className="rail-note">
+          <p>No se pudo cargar la lista de operaciones.</p>
+          <button type="button" className="text-button" onClick={onRetry}>
+            Reintentar
+          </button>
+        </div>
+      )}
+
+      {status === 'ready' &&
+        groups.map((g) => (
+          <section key={g.id} aria-labelledby={`group-${g.id}`}>
+            <h2 className="rail-heading" id={`group-${g.id}`}>
+              {g.label}
+            </h2>
+            <ul className="presets">
+              {g.operations.map((op) => {
+                const tag = costTag(op);
+                return (
+                  <li key={op.id}>
+                    <button
+                      type="button"
+                      className="preset op"
+                      aria-current={op.id === selectedId}
+                      onClick={() => onSelect(op.id)}
+                      title={op.detail || undefined}
+                    >
+                      <span className="op-name">{op.label}</span>
+                      {tag && <span className="op-cost">{tag}</span>}
+                      {(op.personalData || op.deprecated) && (
+                        <span className="op-flags">
+                          {op.personalData && <span className="op-flag">Datos personales</span>}
+                          {op.deprecated && <span className="op-flag">Obsoleta</span>}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+
+      {(balance !== null || sessionCredits > 0) && (
+        <div className="rail-credits">
+          {balance !== null && (
+            <div className="figure-number">
+              {formatCredits(balance)} <small>créditos disponibles</small>
+            </div>
+          )}
+          {sessionCredits > 0 && <SessionLine credits={sessionCredits} plan={plan} />}
+        </div>
+      )}
+    </>
   );
 }

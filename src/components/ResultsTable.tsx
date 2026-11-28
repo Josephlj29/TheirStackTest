@@ -18,7 +18,7 @@ import { ChevronDown } from './Icons';
 
 type Dir = 'ascending' | 'descending';
 
-interface Column<T> {
+export interface Column<T> {
   id: string;
   label: string;
   numeric?: boolean;
@@ -50,7 +50,7 @@ function useSorted<T>(rows: T[], columns: Column<T>[]) {
   return { sorted, sort, toggle };
 }
 
-function Table<T>({
+export function Table<T>({
   rows,
   columns,
   rowKey,

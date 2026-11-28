@@ -1,6 +1,12 @@
 # Integra · Scraping Test
 
-Submódulo de prueba de Integra, el sistema interno de BSG Institute, para evaluar la extracción de ofertas de empleo y empresas con la API de [TheirStack](https://theirstack.com): ofertas (`POST /v1/jobs/search`) y empresas (`POST /v1/companies/search`). No rastrea sitios web directamente; consulta la API.
+Submódulo de prueba de Integra, el sistema interno de BSG Institute, para evaluar proveedores de datos del mercado laboral. Es **multiproveedor**: desde el riel se elige el proveedor y cada uno se prueba por separado.
+
+- **TheirStack**: ofertas (`POST /v1/jobs/search`) y empresas (`POST /v1/companies/search`), con filtros, presets, gráficos y guardado en la base de pruebas.
+- **EnrichLayer**: enriquecimiento de empresas, personas, ofertas e instituciones educativas (29 operaciones `GET`, leídas de su OpenAPI).
+- **Crustdata**: datos B2B de empresas, personas, ofertas de empleo, publicaciones y la web (17 operaciones síncronas, casi todas `POST` con cuerpo JSON y casos de ejemplo listos).
+
+No rastrea sitios web directamente; consulta la API de cada proveedor.
 
 ## Puesta en marcha
 
@@ -10,7 +16,7 @@ Submódulo de prueba de Integra, el sistema interno de BSG Institute, para evalu
    npm install
    ```
 
-2. Copiar `.env.example` como `.env` y pegar la clave en `THEIRSTACK_API_KEY=` (se obtiene en app.theirstack.com → Settings → API key).
+2. Copiar `.env.example` como `.env` y pegar las claves de los proveedores que se quieran probar: `THEIRSTACK_API_KEY=` (app.theirstack.com → Settings → API key), `ENRICH_LAYER_API_KEY=` (ver «EnrichLayer» más abajo) y `CRUSTDATA_API_KEY=` (ver «Crustdata»). Un proveedor sin clave aparece en la interfaz con la búsqueda en vivo deshabilitada.
 
 3. Levantar el servidor:
 
@@ -20,7 +26,57 @@ Submódulo de prueba de Integra, el sistema interno de BSG Institute, para evalu
 
    La app queda en `http://localhost:5180`.
 
-La clave **nunca llega al navegador**: el servidor de Vite actúa como proxy de `/api/*` hacia `https://api.theirstack.com` y agrega el encabezado `Authorization`. Por eso la app funciona solo con `npm run dev` (o un proxy equivalente si se despliega).
+Las claves **nunca llegan al navegador**: el servidor de Vite actúa como proxy de `/api/*` hacia `https://api.theirstack.com`, de `/api-enrichlayer/*` hacia `https://enrichlayer.com` y de `/api-crustdata/*` hacia `https://api.crustdata.com`, y agrega el encabezado `Authorization` de cada uno (en Crustdata, además, `x-api-version`). Por eso la app funciona solo con `npm run dev` (o un proxy equivalente si se despliega).
+
+## Proveedores
+
+Cada proveedor se describe con un archivo en `src/providers/` (`ProviderDefinition` en `types.ts`): nombre, descripción, tipo de espacio de trabajo, prefijo del proxy, URL de su OpenAPI, planes de precio de referencia, nota metodológica y, para los de catálogo, grupos de operaciones, etiquetas en español y el endpoint del saldo. `registry.ts` lista los proveedores en el orden en que aparecen en el riel.
+
+Hay dos tipos de espacio de trabajo (`workspace`):
+
+| Tipo | Archivo | Qué hace |
+|------|---------|----------|
+| `theirstack` | `src/workspaces/TheirStackWorkspace.tsx` | La interfaz hecha a mano de TheirStack: presets, filtros, parámetros, campos, gráficos, tabla, JSON, ficha, fuente, costo y guardado en la base de pruebas |
+| `catalog` | `src/workspaces/CatalogWorkspace.tsx` | Interfaz genérica guiada por el OpenAPI del proveedor: cada operación es un formulario, con costo estimado, costo real, resultado clasificado y JSON crudo |
+
+El espacio de trabajo activo llena el riel con su propia navegación (por portal), y cada espacio conserva su estado mientras cambias de proveedor.
+
+### Agregar un proveedor nuevo
+
+1. Crear `src/providers/<nombre>.ts` con su `ProviderDefinition` (tomar `enrichlayer.ts` como ejemplo si es de catálogo; el OpenAPI debe ser público o accesible por el proxy).
+2. Agregar su id a `ProviderId` en `src/providers/types.ts` y su definición a la lista de `src/providers/registry.ts`.
+3. En `vite.config.ts`: leer su clave (`loadEnv`), agregar su entrada de proxy `/api-<nombre>` **antes** de la entrada `/api` (Vite compara prefijos en orden y `/api` también coincidiría) y sumarlo al objeto `providers` de `/__key-status`.
+4. Agregar la variable de la clave en `.env.example`.
+
+Un proveedor de catálogo no necesita código de interfaz propio: las operaciones, parámetros, enumeraciones y costos salen del OpenAPI (`src/lib/openapiCatalog.ts`). Se soportan parámetros `GET` por query y cuerpos JSON de `POST`:
+
+- Cada propiedad de primer nivel del cuerpo es un campo (listas de texto: una por línea; enumeraciones: combo; sí/no; números con mínimo y máximo).
+- Un objeto cuyas propiedades son todas simples se aplana (por ejemplo `search.query` y `search.mode` aparecen como «Búsqueda · Consulta» y «Búsqueda · Modo»).
+- Todo lo demás (filtros recursivos, listas de objetos) es un editor JSON que se valida al salir del campo.
+- Los ejemplos con nombre del OpenAPI aparecen como «Casos de ejemplo»: elegir uno llena todo el formulario, y el primero queda precargado. Sus nombres en español se definen en `exampleLabels` del proveedor.
+- Los parámetros de encabezado (por ejemplo la versión de la API) no se muestran: los pone el proxy.
+- Un proveedor puede declarar `costHeader` (encabezado con el costo exacto de cada llamada; si no, el costo real es la diferencia del saldo) y un saldo con ruta anidada (`balance.field: 'account.credits'`). Si no publica el precio por crédito, su único plan de referencia lleva `usd: 0` y se muestra `pricingNote` en lugar del selector de precio.
+
+### EnrichLayer
+
+- Clave: `ENRICH_LAYER_API_KEY`, en `.env` o como variable de entorno del sistema. El MCP de EnrichLayer lee el mismo nombre desde el entorno del sistema; en Windows: `setx ENRICH_LAYER_API_KEY "..."` y reabrir la terminal (y reiniciar `npm run dev`).
+- Catálogo: se carga de `https://enrichlayer.com/docs/api/v2/openapi.json` (pública) a través del proxy. Las 29 operaciones se agrupan en Empresas, Personas, Contacto (datos personales), Ofertas de empleo, Búsquedas, Instituciones educativas y Cuenta.
+- Costo: cada operación indica sus créditos («por consulta exitosa» o «por resultado»). EnrichLayer no informa el costo por respuesta, así que el costo real se calcula como la **diferencia del saldo** (`GET /api/v2/credit-balance`, gratuito) antes y después de cada consulta. Si el saldo no se puede leer, se muestra el costo estimado.
+- Límites: las cuentas de prueba permiten 2 solicitudes por minuto; cada consulta hace además una lectura de saldo, así que conviene espaciarlas. El tiempo de espera es de 90 s.
+- Las operaciones de Contacto devuelven datos personales: usarlas solo con fines autorizados y conforme a la Ley N.° 29733 de Protección de Datos Personales del Perú.
+- **Por ahora los resultados de EnrichLayer no se guardan en la base de pruebas** (el guardado `/__guardar` y el esquema `scr` son solo de TheirStack).
+
+### Crustdata
+
+- Clave: `CRUSTDATA_API_KEY` en `.env` (o como variable de entorno del sistema). El proxy agrega `Authorization: Bearer <clave>` y el encabezado obligatorio `x-api-version: 2025-11-01`; sin ese encabezado algunas rutas (como el saldo) responden 400.
+- MCP: `.mcp.json` incluye el servidor MCP de Crustdata, que se autoriza con OAuth desde `/mcp` en Claude Code (no usa la clave del `.env`).
+- Catálogo: Crustdata publica sus OpenAPI solo detrás de un inicio de sesión, pero cada página de referencia de docs.crustdata.com incluye el YAML de su endpoint. Con eso se armó un catálogo local, `public/specs/crustdata-2025-11-01.json` (Vite lo sirve en `/specs/crustdata-2025-11-01.json`), con 17 endpoints síncronos y sus ejemplos con nombre. Para regenerarlo (por ejemplo, si cambia la versión de la API o se agrega un endpoint a `scripts/crustdata-spec-pages.txt`): `npm run spec:crustdata`. El script descarga las páginas, extrae los bloques YAML con `js-yaml` y los une en un solo archivo; también acepta `--from-dir <carpeta>` con las páginas `.md` ya descargadas.
+- Costo: los precios están escritos en la descripción de cada operación (por ejemplo «0.03 credits per result»); la app los lee de ahí y calcula el costo estimado. Los créditos pueden ser fracciones, y las búsquedas pueden sumar créditos por grupos de datos adicionales (se muestra «desde»). El costo real de cada llamada viene del encabezado `X-Credits-Used`; el saldo sale de `GET /account/credits` (campo `account.credits`).
+- Precio en dinero: Crustdata no publica el precio por crédito (solo está en su panel), así que la app muestra créditos y no dólares.
+- Límites: en cuentas de autoservicio, 5 solicitudes por minuto por endpoint al inicio (15 tras US$ 5 de gasto acumulado, 30 tras US$ 95); las sugerencias de filtros permiten 300 por minuto. El tiempo de espera es de 90 s.
+- Errores: un 402 significa que no quedan créditos y un 403 que el plan o la clave no incluyen esa consulta o alguno de los datos pedidos (por ejemplo, `/person/contact/enrich` es solo del plan empresarial); ninguno se cobra.
+- Las operaciones de Contacto devuelven datos personales: usarlas solo con fines autorizados y conforme a la Ley N.° 29733 de Protección de Datos Personales del Perú.
+- **Por ahora los resultados de Crustdata no se guardan en la base de pruebas** (el guardado `/__guardar` y el esquema `scr` son solo de TheirStack).
 
 ## Cómo se usa
 
@@ -47,10 +103,17 @@ Funciona en dos capas: `scr."SP_ConsultaRegistrar"` guarda la solicitud y la res
 
 | Ruta | Contenido |
 |------|-----------|
-| `vite.config.ts` | Proxy hacia TheirStack y endpoint `/__guardar` que guarda cada búsqueda en la base de pruebas |
+| `vite.config.ts` | Proxies hacia cada proveedor, `/__key-status` y endpoint `/__guardar` que guarda cada búsqueda de TheirStack en la base de pruebas |
+| `src/providers/` | Definición de cada proveedor y su registro |
+| `src/workspaces/` | Espacio de trabajo de TheirStack y espacio genérico de catálogo |
+| `src/api/catalog.ts` | Cliente genérico de los proveedores de catálogo (llamada, saldo, mensajes de error) |
+| `src/lib/openapiCatalog.ts` | Lee el OpenAPI de un proveedor y arma sus operaciones, parámetros, ejemplos y costos |
+| `public/specs/` y `scripts/` | Catálogo local de Crustdata y el script que lo regenera (`npm run spec:crustdata`) |
+| `src/lib/catalogRequest.ts` | Valida el formulario de una operación y arma la solicitud exacta |
+| `src/components/GenericResult.tsx` | Clasificación genérica de cualquier respuesta JSON |
 | `src/components/SaveStatus.tsx` | Estado del guardado en la base de pruebas (guardando, guardado, error) |
 | `db/` | Script SQL del esquema `scr` y su generador (`db/generador`) |
-| `src/api/theirstack.ts` | Cliente HTTP, tipos de respuesta y mensajes de error |
+| `src/api/theirstack.ts` | Cliente HTTP de TheirStack, tipos de respuesta, estado de las claves y mensajes de error |
 | `src/lib/options.ts` | Valores predefinidos de cada combo |
 | `src/lib/filters.ts` | Presets y traducción de filtros al cuerpo de la API |
 | `src/lib/classify.ts` | Agregaciones para gráficos y formato |

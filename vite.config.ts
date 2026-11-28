@@ -120,6 +120,10 @@ function storagePlugin(cfg: StorageConfig | null): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), '');
   const apiKey = env.THEIRSTACK_API_KEY ?? '';
+  // loadEnv also reads process.env, so the key may come from .env or from the OS environment
+  // (the EnrichLayer MCP reads the same variable name from the OS).
+  const enrichLayerKey = (env.ENRICH_LAYER_API_KEY ?? '').trim();
+  const crustdataKey = (env.CRUSTDATA_API_KEY ?? '').trim();
 
   const supabaseUrl = (env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
   const supabaseKey = (env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
@@ -138,6 +142,36 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5180,
       proxy: {
+        // Provider proxies. Vite matches prefixes in declaration order, and '/api' would also
+        // match '/api-enrichlayer', so every '/api-<provider>' entry must stay above '/api'.
+        '/api-enrichlayer': {
+          target: 'https://enrichlayer.com',
+          changeOrigin: true,
+          // v2 calls can take a while; the provider recommends a 90 s client timeout.
+          timeout: 90_000,
+          proxyTimeout: 90_000,
+          rewrite: (path) => path.replace(/^\/api-enrichlayer/, ''),
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq) => {
+              if (enrichLayerKey) proxyReq.setHeader('Authorization', `Bearer ${enrichLayerKey}`);
+            });
+          },
+        },
+        '/api-crustdata': {
+          target: 'https://api.crustdata.com',
+          changeOrigin: true,
+          timeout: 90_000,
+          proxyTimeout: 90_000,
+          rewrite: (path) => path.replace(/^\/api-crustdata/, ''),
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq) => {
+              if (!crustdataKey) return;
+              proxyReq.setHeader('Authorization', `Bearer ${crustdataKey}`);
+              // Crustdata requires the API version on every call (the balance endpoint fails without it).
+              proxyReq.setHeader('x-api-version', '2025-11-01');
+            });
+          },
+        },
         '/api': {
           target: 'https://api.theirstack.com',
           changeOrigin: true,
@@ -152,7 +186,14 @@ export default defineConfig(({ mode }) => {
           target: 'http://localhost',
           bypass: (_req, res) => {
             res?.setHeader('Content-Type', 'application/json');
-            res?.end(JSON.stringify({ configured: apiKey.length > 0, storageConfigured: storage !== null }));
+            res?.end(
+              JSON.stringify({
+                // `configured` and `storageConfigured` are kept for compatibility.
+                configured: apiKey.length > 0,
+                storageConfigured: storage !== null,
+                providers: { theirstack: apiKey.length > 0, enrichlayer: enrichLayerKey.length > 0, crustdata: crustdataKey.length > 0 },
+              }),
+            );
             return false;
           },
         },

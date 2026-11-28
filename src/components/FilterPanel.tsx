@@ -20,6 +20,7 @@ import {
   labelOf,
   type Option,
 } from '../lib/options';
+import { CREDITS_PER_RECORD, PRICING_PLANS, estimateCredits, formatUsd, usdPerCredit, type PricingPlan } from '../lib/pricing';
 import { MultiCombo, SingleCombo } from './Combo';
 import { Close, Code, Columns, Info, ListTable, Play, Reset, Sliders } from './Icons';
 
@@ -28,6 +29,9 @@ interface Props {
   filters: Filters;
   preset: Preset | null;
   creditsLeft: number | null;
+  /** Reference plan used only to show money estimates. */
+  plan: PricingPlan;
+  onPlan: (id: string) => void;
   loading: boolean;
   onChange: (f: Filters) => void;
   onReset: () => void;
@@ -56,6 +60,8 @@ const MULTI_LABELS: Record<MultiKey, { label: string; options: Option[] }> = {
   platforms: { label: 'Plataforma', options: PLATFORMS },
 };
 
+const PRICING_PLAN_OPTIONS: Option<string>[] = PRICING_PLANS.map((p) => ({ value: p.id, label: p.label }));
+
 const JOB_CHIP_KEYS: MultiKey[] = ['countries', 'roles', 'skills', 'seniority', 'workplace', 'employment'];
 const COMPANY_CHIP_KEYS: MultiKey[] = ['countries', 'roles', 'skills', 'seniority', 'workplace', 'funding'];
 
@@ -71,6 +77,8 @@ export function FilterPanel({
   filters: f,
   preset,
   creditsLeft,
+  plan,
+  onPlan,
   loading,
   onChange,
   onReset,
@@ -210,7 +218,10 @@ export function FilterPanel({
   ];
   const hasPlatformFilter = platformDomains(f).length > 0;
 
-  const cost = f.limit;
+  const cost = estimateCredits(mode, f.limit);
+  const perRecord = CREDITS_PER_RECORD[mode];
+  const unit = mode === 'jobs' ? 'oferta' : 'empresa';
+  const money = plan.usd > 0 ? formatUsd(cost * usdPerCredit(plan)) : null;
   const over = creditsLeft !== null && cost > creditsLeft;
   const usedPct = creditsLeft !== null ? Math.min(100, (cost / Math.max(creditsLeft, 1)) * 100) : 0;
 
@@ -287,28 +298,31 @@ export function FilterPanel({
         )}
         <span style={{ flex: 1 }} />
         <div className="run">
-          <div className={`meter${over ? ' over' : ''}`} id="live-off-note" aria-live="polite">
-            {liveDisabled ? (
-              <>La búsqueda en vivo aún no está habilitada</>
-            ) : creditsLeft === null ? (
-              <>
-                Usará hasta <strong>{cost} créditos</strong> (1 por resultado)
-              </>
-            ) : over ? (
-              <>
-                Pide <strong>{cost}</strong> pero quedan <strong>{creditsLeft}</strong> créditos. Baja la cantidad de resultados.
-              </>
-            ) : (
-              <>
-                Usará hasta <strong>{cost}</strong> de <strong>{creditsLeft}</strong> créditos disponibles
-              </>
-            )}
-            {!liveDisabled && creditsLeft !== null && (
-              <div className="capacity" aria-hidden="true">
-                <i style={{ width: `${100 - usedPct}%` }} />
-                <i className="cost" style={{ width: `${usedPct}%` }} />
-              </div>
-            )}
+          <div className="meter-col">
+            <div className={`meter${over ? ' over' : ''}`} id="live-off-note" aria-live="polite">
+              {liveDisabled ? (
+                <>La búsqueda en vivo aún no está habilitada</>
+              ) : over ? (
+                <>
+                  Pide <strong>{cost.toLocaleString('es-PE')}</strong> créditos pero quedan <strong>{creditsLeft?.toLocaleString('es-PE')}</strong>. Baja la cantidad de resultados.
+                </>
+              ) : (
+                <>
+                  Usará hasta <strong>{cost.toLocaleString('es-PE')} créditos</strong> ({perRecord} por {unit})
+                  {money ? <> · ≈ {money}</> : <span className="meter-sub">Sin costo en dinero: usa créditos del plan gratuito</span>}
+                  {creditsLeft !== null && <span className="meter-sub">Disponibles: {creditsLeft.toLocaleString('es-PE')} créditos</span>}
+                </>
+              )}
+              {!liveDisabled && creditsLeft !== null && (
+                <div className="capacity" aria-hidden="true">
+                  <i style={{ width: `${100 - usedPct}%` }} />
+                  <i className="cost" style={{ width: `${usedPct}%` }} />
+                </div>
+              )}
+            </div>
+            <div className="plan-pick">
+              <SingleCombo label="Precio de referencia" value={plan.id} options={PRICING_PLAN_OPTIONS} onChange={onPlan} />
+            </div>
           </div>
           <button
             type="button"
