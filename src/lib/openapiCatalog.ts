@@ -563,18 +563,34 @@ export function parseCatalog(spec: Schema, provider: CatalogProviderConfig): Cat
 
 // ---------- Loading ----------
 
+const specCache = new Map<string, Promise<Schema>>();
+
+/** Loads and caches the raw OpenAPI document of one provider; a failed load can be retried. */
+export function loadSpec(provider: ProviderDefinition): Promise<Schema> {
+  let pending = specCache.get(provider.id);
+  if (!pending) {
+    pending = fetch(provider.openApiUrl)
+      .then((r) => {
+        if (!r.ok) throw new Error(`El servicio respondió ${r.status} al pedir el catálogo.`);
+        return r.json() as Promise<Schema>;
+      })
+      .catch((e) => {
+        specCache.delete(provider.id);
+        throw e;
+      });
+    specCache.set(provider.id, pending);
+  }
+  return pending;
+}
+
 const cache = new Map<string, Promise<Catalog>>();
 
 /** Loads and caches the catalog of one provider; a failed load can be retried. */
 export function loadCatalog(provider: ProviderDefinition): Promise<Catalog> {
   let pending = cache.get(provider.id);
   if (!pending) {
-    pending = fetch(provider.openApiUrl)
-      .then((r) => {
-        if (!r.ok) throw new Error(`El servicio respondió ${r.status} al pedir el catálogo.`);
-        return r.json();
-      })
-      .then((spec) => parseCatalog(spec as Schema, provider))
+    pending = loadSpec(provider)
+      .then((spec) => parseCatalog(spec, provider))
       .catch((e) => {
         cache.delete(provider.id);
         throw e;

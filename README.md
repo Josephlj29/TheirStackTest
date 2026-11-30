@@ -16,7 +16,7 @@ No rastrea sitios web directamente; consulta la API de cada proveedor.
    npm install
    ```
 
-2. Copiar `.env.example` como `.env` y pegar las claves de los proveedores que se quieran probar: `THEIRSTACK_API_KEY=` (app.theirstack.com → Settings → API key), `ENRICH_LAYER_API_KEY=` (ver «EnrichLayer» más abajo) y `CRUSTDATA_API_KEY=` (ver «Crustdata»). Un proveedor sin clave aparece en la interfaz con la búsqueda en vivo deshabilitada.
+2. Copiar `.env.example` como `.env` y pegar las claves de los proveedores que se quieran probar: `THEIRSTACK_API_KEY=` (app.theirstack.com → Settings → API key), `ENRICH_LAYER_API_KEY=` (ver «EnrichLayer» más abajo) y `CRUSTDATA_API_KEY=` (ver «Crustdata»). Un proveedor sin clave funciona igual en modo simulado (ver «Datos simulados y reales»); solo queda deshabilitada la opción «Reales».
 
 3. Levantar el servidor:
 
@@ -27,6 +27,26 @@ No rastrea sitios web directamente; consulta la API de cada proveedor.
    La app queda en `http://localhost:5180`.
 
 Las claves **nunca llegan al navegador**: el servidor de Vite actúa como proxy de `/api/*` hacia `https://api.theirstack.com`, de `/api-enrichlayer/*` hacia `https://enrichlayer.com` y de `/api-crustdata/*` hacia `https://api.crustdata.com`, y agrega el encabezado `Authorization` de cada uno (en Crustdata, además, `x-api-version`). Por eso la app funciona solo con `npm run dev` (o un proxy equivalente si se despliega).
+
+## Datos simulados y reales
+
+Por ahora el módulo se prueba **con datos simulados**: al ejecutar una operación no se llama al proveedor ni se gastan créditos, y la respuesta es la que la **documentación del propio proveedor** muestra para esa situación. Así quien prueba aprende qué datos devolvería cada operación sin necesitar claves.
+
+- **Modo por proveedor**: en el riel, debajo del selector de proveedor, el control «Datos: Simulados | Reales». Cada proveedor guarda su elección en el navegador (`integra-scraping-test:datos:<proveedor>`) y **todos arrancan en Simulados**. «Reales» solo se puede elegir cuando el servidor tiene la clave de ese proveedor (`/__key-status`); si no, el botón queda deshabilitado con la nota «Disponible cuando el administrador habilite <proveedor>». Con la clave configurada, «Reales» funciona como antes: consulta el servicio, mide el costo, lee el saldo y (TheirStack) guarda en la base de pruebas.
+- **Escenario de respuesta**: junto al botón de ejecutar hay un selector con las situaciones que documenta el proveedor para esa operación: primero los éxitos, luego «Sin resultados» y después los errores por código. Por defecto queda el primer éxito. Debajo se indica la fuente del escenario.
+- **Qué cambia mientras simulas**: el botón de ejecutar siempre está habilitado; el medidor dice «Simulado: no consume créditos» y lo que costaría una consulta real; el saldo, el total de créditos de la sesión y el guardado en la base de pruebas no se tocan; no sale ninguna llamada a los datos del proveedor (solo se lee su OpenAPI para armar los escenarios). El resultado pasa por las mismas vistas de siempre (tabla, gráficos, clasificación, JSON crudo, errores con «Ver detalle técnico») con la marca «Respuesta simulada», y la nota «Fuente» dice de dónde sale: «<fuente> · escenario «<nombre>»». «Ver solicitud» sigue mostrando la solicitud que se enviaría en modo real, marcada como no enviada.
+- **Los filtros no cambian la respuesta simulada**: sirven para validar la solicitud que se armaría, pero el resultado muestra la forma y el tipo de datos del escenario, no el resultado de esos filtros.
+
+### De dónde sale cada escenario
+
+| Proveedor | Éxitos | Errores |
+|-----------|--------|---------|
+| Crustdata | Ejemplos con nombre de cada operación en el OpenAPI local (`responses.<código>.content.application/json.examples`, o `example` cuando hay uno solo). Fuente: «Ejemplos oficiales de Crustdata». | Los ejemplos de 400, 401, 402, 403, 404, 429, 500 y 503 que figuran en el mismo OpenAPI (las respuestas con `$ref` a `#/components/responses/*` se resuelven). Los ejemplos tipo «no_match» se listan como «Sin coincidencias». |
+| EnrichLayer | El ejemplo único de cada operación (`responses.200`; `202` en `/api/v2/profile/email`). Fuente: «Ejemplos oficiales de EnrichLayer». | Su OpenAPI no trae cuerpos de error. Se arman con `{ "code": <código>, "description": "<mensaje>" }` a partir de la guía de errores de EnrichLayer (400 parámetros inválidos, 401 clave inválida, 403 sin créditos, 404 recurso no encontrado, 429 límite de uso, 503 enriquecimiento fallido), solo para los códigos que la operación declara. Fuente: «Guía de errores de EnrichLayer». |
+| TheirStack | Su OpenAPI **no trae ejemplos de respuesta**, así que hay dos: «respuesta armada con los valores de ejemplo de la documentación» (un registro que toma el primer `examples` de cada propiedad del esquema; las que no tienen reciben un valor neutro del tipo correcto) y «muestra sintética para probar la interfaz» (`src/lib/sample.ts`, datos inventados). Además «Sin resultados». | 401, 402, 422 y 429. La forma sale del esquema `ErrorResponse` que declara el OpenAPI; el texto de los mensajes es ilustrativo, salvo el 429, que sale de los límites de uso documentados (plan gratuito: 10 solicitudes por minuto). |
+| Cualquier operación sin ejemplos | Respuesta armada desde el esquema de respuesta («Armada desde el esquema de la documentación»). | Los códigos que declare el OpenAPI con ejemplos. |
+
+El código está en `src/lib/mock/`: `scenarios.ts` (lista y ordena los escenarios, con sus etiquetas en español), `exampleFromSchema.ts` (arma un cuerpo desde un esquema, sin ciclos y con límite de profundidad) y `executor.ts` (simula la llamada con 300 a 600 ms de demora y devuelve lo mismo que la capa real: estado, cuerpo, tiempo y encabezados con costo 0). `searchMock` (`src/api/theirstack.ts`) y `callOperationMock` (`src/api/catalog.ts`) lo envuelven con el mismo tratamiento de errores que `search` y `callOperation`, por eso el resto de la interfaz no distingue una respuesta simulada de una real.
 
 ## Proveedores
 
@@ -87,11 +107,11 @@ Un proveedor de catálogo no necesita código de interfaz propio: las operacione
 - **Créditos**: cada registro devuelto consume 1 crédito. El medidor muestra el costo antes de ejecutar y el saldo se consulta en `GET /v1/billing/credit-balance`.
 - **Resultados**: gráficos de distribución, tabla ordenable, pestaña «JSON crudo» y la nota «Fuente» con la solicitud, la respuesta y el comando cURL.
 - **Ficha (modal)**: clic en una fila para ver la clasificación de la oferta o empresa y su JSON individual.
-- **Datos de ejemplo**: el botón «Ver con datos de ejemplo» carga registros **sintéticos** (empresas ficticias) para recorrer la interfaz sin gastar créditos.
+- **Datos de ejemplo**: el escenario «Muestra sintética para probar la interfaz» de TheirStack (modo Simulados) carga registros **sintéticos** (empresas ficticias) para recorrer la interfaz sin gastar créditos.
 
 ## Base de pruebas (Supabase)
 
-Cada búsqueda en vivo (no los datos de ejemplo) se guarda sola en una base de pruebas, desde el servidor de Vite; la clave secreta nunca llega al navegador. Sin esta configuración la app funciona igual, solo que no guarda.
+Cada búsqueda real (no las respuestas simuladas) se guarda sola en una base de pruebas, desde el servidor de Vite; la clave secreta nunca llega al navegador. Sin esta configuración la app funciona igual, solo que no guarda.
 
 1. Ejecutar `db/supabase_scr_TheirStack_Create.sql` en el SQL Editor de Supabase (o con el MCP de Supabase).
 2. En Project Settings > Data API > Exposed schemas, agregar `scr`.
@@ -117,7 +137,10 @@ Funciona en dos capas: `scr."SP_ConsultaRegistrar"` guarda la solicitud y la res
 | `src/lib/options.ts` | Valores predefinidos de cada combo |
 | `src/lib/filters.ts` | Presets y traducción de filtros al cuerpo de la API |
 | `src/lib/classify.ts` | Agregaciones para gráficos y formato |
-| `src/lib/sample.ts` | Datos de ejemplo sintéticos |
+| `src/lib/sample.ts` | Datos de ejemplo sintéticos (uno de los escenarios simulados de TheirStack) |
+| `src/lib/mock/` | Modo simulado: escenarios por operación, armado de cuerpos desde el esquema y ejecutor que reemplaza a la red |
+| `src/lib/dataMode.ts` | Modo de datos («Simulados» o «Reales») guardado por proveedor |
+| `src/components/ScenarioPicker.tsx` | Selector «Escenario de respuesta» |
 | `src/components/` | Interfaz (combos, tabla, gráficos, modales, visor JSON) |
 
 ## Notas

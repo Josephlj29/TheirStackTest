@@ -147,7 +147,7 @@ A cool petrol and paper palette with a single warm ochre voice and a teal chart 
 
 ### Primary
 - **Bulletin Ochre** (#d18a1f): the only live-state accent. Primary action fill, focus ring, selected-option check, active tab underline, current-preset marker, toggle accent, cost segment of the credit meter. Text on it is Ochre Ink (#2a1a02). Hover is a one-off lightening (#e09a2e) that is not a token.
-- **Ochre Soft** (#f6e6cc): text selection, the active-preset chip, and the "Datos de ejemplo" stamp background (with an ochre border).
+- **Ochre Soft** (#f6e6cc): text selection, the active-preset chip, and the "Respuesta simulada" stamp background (with an ochre border).
 
 ### Secondary
 - **Series Teal** (#2e8b87), **Teal Mid** (#6fb5b1), **Teal Pale** (#a9d3d0): chart bars only, stepped by magnitude (>=75%, >=40%, below). Also Teal Mid for the credit-balance dot and capacity bar in the rail. Never used for controls or text.
@@ -243,7 +243,7 @@ A native dialog up to 920px wide: Petrol Deep head and tabs with white title, Wo
 - **Do** build new shell surfaces from the petrol ramp, paper, and hairline (#cdd8dc) only.
 - **Do** keep corners square, depth flat, and borders 1px; lift only floating surfaces.
 - **Do** set numerals tabular, right-align numeric columns, and show credit cost before any run.
-- **Do** flag sample data with the ochre-soft "Datos de ejemplo" stamp.
+- **Do** flag simulated responses with the ochre-soft "Respuesta simulada" stamp.
 - **Do** respect reduced motion (the build collapses all animation to 1ms) and keep easing on `cubic-bezier(0.16, 1, 0.3, 1)`.
 
 ### Don't:

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { serviceStatus, type ServiceStatus } from './api/theirstack';
 import { Rail } from './components/Rail';
+import { readDataMode, writeDataMode, type DataMode } from './lib/dataMode';
 import { DEFAULT_PROVIDER_ID, PROVIDERS, getProvider, isProviderId } from './providers/registry';
 import type { ProviderDefinition, ProviderId } from './providers/types';
 import { CatalogWorkspace } from './workspaces/CatalogWorkspace';
@@ -26,12 +27,17 @@ function writeProvider(id: ProviderId) {
   }
 }
 
+function readDataModes(): Record<ProviderId, DataMode> {
+  return Object.fromEntries(PROVIDERS.map((p) => [p.id, readDataMode(p.id)])) as Record<ProviderId, DataMode>;
+}
+
 /** Shell: provider switcher and rail. Each provider's workspace keeps its own state once it has been opened. */
 export default function App() {
   const [providerId, setProviderId] = useState<ProviderId>(readProvider);
   const [opened, setOpened] = useState<ProviderId[]>(() => [readProvider()]);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [railSlot, setRailSlot] = useState<HTMLElement | null>(null);
+  const [dataModes, setDataModes] = useState<Record<ProviderId, DataMode>>(readDataModes);
 
   useEffect(() => {
     serviceStatus().then(setStatus);
@@ -46,9 +52,27 @@ export default function App() {
   /** Credentials present on the server for a provider; null until the status is known. */
   const configured = (p: ProviderDefinition): boolean | null => (status ? status.providers[p.id] === true : null);
 
+  /** Real data needs the provider's key on the server; without it the provider always runs simulated. */
+  const modeOf = (p: ProviderDefinition): DataMode => (dataModes[p.id] === 'real' && configured(p) === true ? 'real' : 'simulated');
+
+  const chooseDataMode = (id: ProviderId, mode: DataMode) => {
+    setDataModes((all) => ({ ...all, [id]: mode }));
+    writeDataMode(id, mode);
+  };
+
+  const active = getProvider(providerId);
+
   return (
     <div className="app">
-      <Rail providers={PROVIDERS} active={getProvider(providerId)} onProvider={choose} slotRef={setRailSlot} />
+      <Rail
+        providers={PROVIDERS}
+        active={active}
+        onProvider={choose}
+        slotRef={setRailSlot}
+        dataMode={modeOf(active)}
+        realAvailable={configured(active) === true}
+        onDataMode={(mode) => chooseDataMode(active.id, mode)}
+      />
 
       {PROVIDERS.filter((p) => opened.includes(p.id)).map((p) =>
         p.workspace === 'theirstack' ? (
@@ -58,10 +82,18 @@ export default function App() {
             active={p.id === providerId}
             railSlot={railSlot}
             configured={configured(p)}
+            simulated={modeOf(p) === 'simulated'}
             storageOk={status?.storageConfigured === true}
           />
         ) : (
-          <CatalogWorkspace key={p.id} provider={p} active={p.id === providerId} railSlot={railSlot} configured={configured(p)} />
+          <CatalogWorkspace
+            key={p.id}
+            provider={p}
+            active={p.id === providerId}
+            railSlot={railSlot}
+            configured={configured(p)}
+            simulated={modeOf(p) === 'simulated'}
+          />
         ),
       )}
     </div>

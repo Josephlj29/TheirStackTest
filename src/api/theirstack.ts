@@ -1,6 +1,8 @@
 // Thin client over the Vite dev proxy. The proxy adds the Authorization header,
 // so this file never sees the API key.
 
+import { runMock } from '../lib/mock/executor';
+import type { MockScenario } from '../lib/mock/scenarios';
 import type { ProviderId } from '../providers/types';
 
 export interface Metadata {
@@ -164,6 +166,18 @@ export async function search<T>(endpoint: string, body: Record<string, unknown>)
     ms,
     creditsCharged: numericHeader(headers, 'X-Credits-Charged'),
     creditsRemaining: numericHeader(headers, 'X-Credits-Remaining'),
+  };
+}
+
+/** Simulated mode: the same result and the same errors as `search`, taken from a documented scenario instead of the network. */
+export async function searchMock<T>(scenario: MockScenario): Promise<SearchResult<T>> {
+  const res = await runMock(scenario);
+  if (!res.ok) throw new ApiError(res.status, describeError(res.status, res.body), res.body);
+  return {
+    data: res.body as SearchResponse<T>,
+    ms: res.ms,
+    creditsCharged: numericHeader(res.headers, 'X-Credits-Charged'),
+    creditsRemaining: numericHeader(res.headers, 'X-Credits-Remaining'),
   };
 }
 

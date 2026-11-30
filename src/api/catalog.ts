@@ -2,6 +2,8 @@
 // credentials, so this file never sees them.
 
 import type { BuiltRequest } from '../lib/catalogRequest';
+import { runMock } from '../lib/mock/executor';
+import type { MockScenario } from '../lib/mock/scenarios';
 import type { ProviderDefinition } from '../providers/types';
 
 export class CatalogError extends Error {
@@ -57,6 +59,13 @@ export async function callOperation(provider: ProviderDefinition, request: Built
     ...(request.body ? { body: JSON.stringify(request.body) } : {}),
   };
   const res = await fetchJson(`${provider.proxyPrefix}${request.path}${request.query}`, init, TIMEOUT_MS);
+  if (!res.ok) throw new CatalogError(res.status, describeCatalogError(res.status, provider.name, res.body), res.body);
+  return { data: res.body, ms: res.ms, creditsUsed: readCostHeader(provider, res.headers) };
+}
+
+/** Simulated mode: the same result and the same errors as `callOperation`, taken from a documented scenario instead of the network. */
+export async function callOperationMock(provider: ProviderDefinition, scenario: MockScenario): Promise<CatalogResponse> {
+  const res = await runMock(scenario);
   if (!res.ok) throw new CatalogError(res.status, describeCatalogError(res.status, provider.name, res.body), res.body);
   return { data: res.body, ms: res.ms, creditsUsed: readCostHeader(provider, res.headers) };
 }

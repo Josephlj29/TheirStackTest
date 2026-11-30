@@ -5,6 +5,7 @@ import {
   creditBalance,
   saveSearch,
   search,
+  searchMock,
   type Company,
   type CreditBalance,
   type Job,
@@ -12,7 +13,8 @@ import {
 } from '../api/theirstack';
 import { companyDistributions, jobDistributions } from '../lib/classify';
 import { DEFAULT_FILTERS, ENDPOINT, PRESETS, applyPreset, toRequestBody, type Filters, type Mode } from '../lib/filters';
-import { SAMPLE_COMPANIES, SAMPLE_JOBS } from '../lib/sample';
+import { defaultScenario } from '../lib/mock/scenarios';
+import { useScenarios } from '../lib/mock/useScenarios';
 import { downloadCsv, readSelection, writeSelection } from '../lib/fields';
 import { BarFigure, Fuente } from '../components/Figures';
 import { DetailSheet, type DetailItem } from '../components/DetailSheet';
@@ -43,6 +45,8 @@ interface ErrorState {
   message: string;
   status?: number;
   body?: unknown;
+  /** The error comes from a simulated scenario, not from the service. */
+  simulated?: boolean;
 }
 
 /** Manual API parameters (typed in the params sheet) win over what the combos produce. */
@@ -64,10 +68,12 @@ interface Props {
   railSlot: HTMLElement | null;
   /** Whether the server holds the provider's credentials; null while unknown. */
   configured: boolean | null;
+  /** Simulated mode: runs answer with a documented scenario and touch neither the service, the balance nor the test database. */
+  simulated: boolean;
   storageOk: boolean;
 }
 
-export function TheirStackWorkspace({ provider, active, railSlot, configured: keyOk, storageOk }: Props) {
+export function TheirStackWorkspace({ provider, active, railSlot, configured: keyOk, simulated, storageOk }: Props) {
   const [mode, setMode] = useState<Mode>('jobs');
   const [presetCode, setPresetCode] = useState<Record<Mode, string | null>>({ ...FIRST_PRESET });
   const [filters, setFilters] = useState<Record<Mode, Filters>>({
@@ -91,6 +97,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
   const [paramsOpen, setParamsOpen] = useState(false);
   const [fieldsOpen, setFieldsOpen] = useState(false);
   const [selectedFields, setSelectedFields] = useState<Record<Mode, string[]>>(readSelection);
+  const [scenarioIds, setScenarioIds] = useState<Record<Mode, string | null>>({ jobs: null, companies: null });
 
   const f = filters[mode];
   const preset = PRESETS.find((p) => p.code === presetCode[mode]) ?? null;
@@ -102,6 +109,9 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
 
   useEffect(() => writeSelection(selectedFields), [selectedFields]);
 
+  const scenarios = useScenarios(provider, { kind: 'theirstack', mode }, simulated);
+  const scenario = scenarios.find((s) => s.id === scenarioIds[mode]) ?? defaultScenario(scenarios);
+
   const refreshCredits = useCallback(async () => {
     try {
       const { data } = await creditBalance();
@@ -111,9 +121,10 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
     }
   }, []);
 
+  // The balance is a real call: it is read only in real mode.
   useEffect(() => {
-    if (keyOk) refreshCredits();
-  }, [keyOk, refreshCredits]);
+    if (keyOk && !simulated) refreshCredits();
+  }, [keyOk, simulated, refreshCredits]);
 
   /** Runs after results are on screen; a newer save for the same mode supersedes an older one. */
   const save = async (m: Mode, payload: SavePayload) => {
@@ -131,11 +142,12 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
   };
 
   const pendingRequest = useMemo<SourceRecord>(
-    () => ({ endpoint: ENDPOINT[mode], body: effectiveBody(mode, f, 0, modeOverrides) }),
-    [mode, f, modeOverrides],
+    () => ({ endpoint: ENDPOINT[mode], body: effectiveBody(mode, f, 0, modeOverrides), ...(simulated ? { simulated: true } : {}) }),
+    [mode, f, modeOverrides, simulated],
   );
 
   const run = async (page = 0) => {
+    if (simulated && !scenario) return;
     const body = effectiveBody(mode, f, page, modeOverrides);
     const endpoint = ENDPOINT[mode];
     const runMode = mode;
@@ -144,7 +156,9 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
     setError(null);
     try {
       const startedAt = new Date();
-      const { data, ms, creditsCharged, creditsRemaining } = await search<Job | Company>(endpoint, body);
+      const { data, ms, creditsCharged, creditsRemaining } =
+        simulated && scenario ? await searchMock<Job | Company>(scenario) : await search<Job | Company>(endpoint, body);
+      const simulation = simulated && scenario ? { simulated: true, scenario: { label: scenario.label, sourceLabel: scenario.sourceLabel } } : {};
       const rows = data.data ?? [];
       setResults((r) => {
         const prev = page > 0 ? r[mode] : null;
@@ -153,7 +167,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
         return {
           ...r,
           [mode]: {
-            source: { endpoint, body, response: data, ms, at: new Date(), rows: rows.length, creditsCharged, creditsRemaining },
+            source: { endpoint, body, response: data, ms, at: new Date(), rows: rows.length, creditsCharged, creditsRemaining, ...simulation },
             jobs,
             companies,
             total: mode === 'jobs' ? data.metadata?.total_results : data.metadata?.total_companies ?? data.metadata?.total_results,
@@ -161,12 +175,15 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
           },
         };
       });
-      setSessionCredits((n) => n + (creditsCharged ?? rows.length * CREDITS_PER_RECORD[runMode]));
-      if (creditsRemaining !== null) {
-        setCredits((c) => (c ? { ...c, credits_left: creditsRemaining, used_credits: Math.max(0, c.credits - creditsRemaining) } : c));
+      // A simulated run charges nothing: the session tally, the balance and the test database stay as they were.
+      if (!simulated) {
+        setSessionCredits((n) => n + (creditsCharged ?? rows.length * CREDITS_PER_RECORD[runMode]));
+        if (creditsRemaining !== null) {
+          setCredits((c) => (c ? { ...c, credits_left: creditsRemaining, used_credits: Math.max(0, c.credits - creditsRemaining) } : c));
+        }
+        if (keyOk) refreshCredits();
       }
-      if (keyOk) refreshCredits();
-      if (storageOk) {
+      if (storageOk && !simulated) {
         void save(runMode, {
           tipo: runMode,
           preset: runPreset,
@@ -177,28 +194,11 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
         });
       }
     } catch (e) {
-      if (e instanceof ApiError) setError({ message: e.message, status: e.status, body: e.body });
+      if (e instanceof ApiError) setError({ message: e.message, status: e.status, body: e.body, simulated: simulated || undefined });
       else setError({ message: 'No se pudo conectar con el servicio de datos. Intenta de nuevo o avisa al administrador del módulo.' });
     } finally {
       setLoading(false);
     }
-  };
-
-  const loadSample = () => {
-    const data = mode === 'jobs' ? SAMPLE_JOBS : SAMPLE_COMPANIES;
-    setError(null);
-    saveToken.current[mode]++;
-    setSaves((s) => ({ ...s, [mode]: { status: 'idle' } }));
-    setResults((r) => ({
-      ...r,
-      [mode]: {
-        source: { endpoint: ENDPOINT[mode], body: pendingRequest.body, response: data, at: new Date(), rows: data.data.length, sample: true },
-        jobs: mode === 'jobs' ? (data.data as Job[]) : [],
-        companies: mode === 'companies' ? (data.data as Company[]) : [],
-        total: null,
-        page: 0,
-      },
-    }));
   };
 
   const choosePreset = (code: string) => {
@@ -229,13 +229,16 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
   };
 
   const shortFuente = (r: Result) =>
-    `TheirStack, POST ${r.source.endpoint}${preset ? ` (${preset.code})` : ''}${r.source.sample ? ', datos de ejemplo' : ''}`;
+    r.source.simulated && r.source.scenario
+      ? `${r.source.scenario.sourceLabel}, respuesta simulada`
+      : `TheirStack, POST ${r.source.endpoint}${preset ? ` (${preset.code})` : ''}`;
 
   const fuenteText = (r: Result) => {
     const when = (r.source.at ?? new Date()).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
     const count = mode === 'jobs' ? r.jobs.length : r.companies.length;
     const code = preset ? `${preset.code} · ` : '';
-    return `${code}TheirStack, POST ${r.source.endpoint}, ${count} registros, ${when}${r.source.sample ? ' (datos de ejemplo)' : ''}`;
+    if (r.source.simulated && r.source.scenario) return `${r.source.scenario.sourceLabel} · escenario «${r.source.scenario.label}»`;
+    return `${code}TheirStack, POST ${r.source.endpoint}, ${count} registros, ${when}`;
   };
 
   const rows = result ? (mode === 'jobs' ? result.jobs.length : result.companies.length) : 0;
@@ -292,11 +295,18 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
           onShowFields={() => setFieldsOpen(true)}
           fieldCount={fieldsState.fields?.length ?? null}
           liveDisabled={keyOk === false}
+          simulated={simulated}
+          scenarios={scenarios}
+          scenarioId={scenario?.id ?? ''}
+          onScenario={(id) => setScenarioIds((all) => ({ ...all, [mode]: id }))}
         />
 
         {error && (
           <section className="state error" role="alert">
-            <h2>La búsqueda no se completó{error.status ? ` (error ${error.status})` : ''}</h2>
+            <h2>
+              La búsqueda no se completó{error.status ? ` (error ${error.status})` : ''}
+              {error.simulated && <span className="sample-flag">Respuesta simulada</span>}
+            </h2>
             <p>{error.message}</p>
             {error.body !== undefined && error.body !== null && (
               <details className="error-detail">
@@ -309,10 +319,13 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
 
         {!result && !error && (
           <section className="state">
-            {keyOk === false ? (
+            {simulated ? (
               <>
-                <h2>La búsqueda en vivo aún no está disponible</h2>
-                <p>El administrador del módulo debe habilitarla. Mientras tanto puedes recorrer la interfaz con datos de ejemplo.</p>
+                <h2>Elige una pregunta, un escenario y ejecuta la búsqueda</h2>
+                <p>
+                  Los datos son simulados: cada escenario muestra lo que la documentación dice que devuelve el servicio en esa situación (con resultados, sin
+                  resultados, sin créditos, filtros inválidos…). No gasta créditos.
+                </p>
               </>
             ) : (
               <>
@@ -320,21 +333,20 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                 <p>Los filtros arman la búsqueda por ti. Antes de ejecutar, el medidor te indica cuántos créditos va a usar.</p>
               </>
             )}
-            <div className="actions">
-              <button type="button" className="secondary" onClick={loadSample}>
-                Ver con datos de ejemplo
-              </button>
-            </div>
           </section>
         )}
 
         {result && rows === 0 && !error && (
           <section className="state">
             <h2>Ningún registro coincide</h2>
-            <p>Prueba ampliar la antigüedad, quitar seniority o modalidad, o sumar países.</p>
+            {result.source.simulated ? (
+              <p>Así responde el servicio cuando la búsqueda no encuentra nada: la lista llega vacía y no se cobra.</p>
+            ) : (
+              <p>Prueba ampliar la antigüedad, quitar seniority o modalidad, o sumar países.</p>
+            )}
             <CostStatus mode={mode} source={result.source} plan={plan} />
             <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
-            {storageOk && !result.source.sample && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
+            {storageOk && !result.source.simulated && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
           </section>
         )}
 
@@ -353,10 +365,14 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                 <div>
                   <h2 id="cuadro-title">
                     <span className="num">Cuadro 4.</span> {mode === 'jobs' ? 'Ofertas encontradas' : 'Empresas encontradas'} ({rows})
-                    {result.source.sample && <span className="sample-flag">Datos de ejemplo</span>}
+                    {result.source.simulated && <span className="sample-flag">Respuesta simulada</span>}
                   </h2>
                   <p className="meta">
-                    {result.total != null ? `${result.total.toLocaleString('es-PE')} en total en TheirStack · ` : ''}
+                    {result.total != null
+                      ? result.source.simulated
+                        ? `Total que informa la respuesta simulada: ${result.total.toLocaleString('es-PE')} · `
+                        : `${result.total.toLocaleString('es-PE')} en total en TheirStack · `
+                      : ''}
                     Haz clic en una fila para ver su clasificación.
                   </p>
                 </div>
@@ -391,7 +407,12 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                   {view === 'table' && <MagnitudeKey />}
                   <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
                   <CostStatus mode={mode} source={result.source} plan={plan} />
-                  {storageOk && !result.source.sample && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
+                  {result.source.simulated && (
+                    <p className="cost-status">
+                      La respuesta simulada no aplica tus filtros: muestra la forma y el tipo de datos que devuelve el servicio.
+                    </p>
+                  )}
+                  {storageOk && !result.source.simulated && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
                 </div>
                 <div className="foot-actions">
                   <button
@@ -403,7 +424,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                     <Download />
                     Descargar CSV
                   </button>
-                  {!result.source.sample && lastPageFull && (
+                  {!result.source.simulated && lastPageFull && (
                     <button type="button" className="secondary" disabled={loading} onClick={() => run(result.page + 1)}>
                       Cargar {pageSize} más ({estimateCredits(mode, pageSize)} créditos)
                     </button>

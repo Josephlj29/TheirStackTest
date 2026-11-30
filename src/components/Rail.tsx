@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { CreditBalance } from '../api/theirstack';
+import type { DataMode } from '../lib/dataMode';
 import { PRESETS, type Mode } from '../lib/filters';
 import { formatCredits, type CatalogGroup, type Operation } from '../lib/openapiCatalog';
 import { formatUsd, usdPerCredit, type PricingPlan } from '../lib/pricing';
@@ -15,9 +16,14 @@ interface RailProps {
   onProvider: (id: ProviderId) => void;
   /** Receives the element where the active workspace renders its navigation. */
   slotRef: (el: HTMLDivElement | null) => void;
+  /** Where the active provider's answers come from. */
+  dataMode: DataMode;
+  /** Whether the server holds the active provider's credentials, which is what "Reales" needs. */
+  realAvailable: boolean;
+  onDataMode: (mode: DataMode) => void;
 }
 
-export function Rail({ providers, active, onProvider, slotRef }: RailProps) {
+export function Rail({ providers, active, onProvider, slotRef, dataMode, realAvailable, onDataMode }: RailProps) {
   return (
     <aside className="rail" aria-label="Navegación">
       <div className="rail-brand">
@@ -53,6 +59,31 @@ export function Rail({ providers, active, onProvider, slotRef }: RailProps) {
         </div>
       )}
       <p className="provider-tagline">{active.tagline}</p>
+
+      <h2 className="rail-heading data-heading" id="data-heading">
+        Datos
+      </h2>
+      <div className="modes data-modes" role="group" aria-labelledby="data-heading">
+        <button type="button" aria-pressed={dataMode === 'simulated'} onClick={() => onDataMode('simulated')}>
+          Simulados
+        </button>
+        <button
+          type="button"
+          aria-pressed={dataMode === 'real'}
+          disabled={!realAvailable}
+          aria-describedby={realAvailable ? undefined : 'data-note'}
+          onClick={() => onDataMode('real')}
+        >
+          Reales
+        </button>
+      </div>
+      <p className="provider-tagline data-note" id="data-note">
+        {realAvailable
+          ? dataMode === 'simulated'
+            ? 'Respuestas de la documentación: no gastan créditos.'
+            : 'Consultas reales al proveedor: consumen créditos.'
+          : `Disponible cuando el administrador habilite ${active.name}.`}
+      </p>
 
       <div className="rail-slot" ref={slotRef} />
     </aside>

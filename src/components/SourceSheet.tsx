@@ -16,7 +16,10 @@ export interface SourceRecord {
   ms?: number;
   at?: Date;
   rows?: number;
-  sample?: boolean;
+  /** Simulated: the request was not sent and the response comes from a documented scenario. */
+  simulated?: boolean;
+  /** The scenario a simulated response was taken from. */
+  scenario?: { label: string; sourceLabel: string };
   /** Credits charged by this search, from the billing headers or the balance difference. */
   creditsCharged?: number | null;
   creditsRemaining?: number | null;
@@ -36,7 +39,7 @@ export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose
   return (
     <Sheet
       title="Fuente de los datos"
-      subtitle={`${source.provider ? `${source.provider} · ` : ''}${method} ${source.endpoint}${source.sample ? ' · datos de ejemplo, sin consultar el servicio' : ''}`}
+      subtitle={`${source.provider ? `${source.provider} · ` : ''}${method} ${source.endpoint}${source.simulated ? ' · respuesta simulada, no se envió al servicio' : ''}`}
       tabs={tabs}
       activeTab={tab}
       onTab={setTab}
@@ -67,19 +70,31 @@ export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose
         </div>
         <div className="fact">
           <dt>Créditos cobrados</dt>
-          <dd className={!source.sample && source.creditsCharged == null ? 'empty' : undefined}>
-            {source.sample
-              ? 'Datos de ejemplo, sin costo'
+          <dd className={!source.simulated && source.creditsCharged == null ? 'empty' : undefined}>
+            {source.simulated
+              ? 'Simulado, sin costo'
               : source.creditsCharged != null
                 ? source.creditsCharged.toLocaleString('es-PE')
                 : '—'}
           </dd>
         </div>
+        {source.simulated && source.scenario && (
+          <div className="fact wide">
+            <dt>Escenario simulado</dt>
+            <dd>
+              {source.scenario.label}
+              <span className="cell-sub">Fuente: {source.scenario.sourceLabel}</span>
+            </dd>
+          </div>
+        )}
       </dl>
+      {tab === 'request' && source.simulated && (
+        <p className="params-note source-params-note">Solicitud no enviada: es la que se enviaría con los datos de ahora, en modo real.</p>
+      )}
       {tab === 'request' && isGet && (
         <>
           <JsonView value={requestLine} raw filename="solicitud.txt" label="Solicitud enviada" short />
-          <p className="params-note source-params-note">Parámetros enviados</p>
+          <p className="params-note source-params-note">{source.simulated ? 'Parámetros de la solicitud' : 'Parámetros enviados'}</p>
           <JsonView value={source.body} filename="parametros.json" label="Parámetros de la solicitud" short />
         </>
       )}

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CatalogError, callOperation, fetchBalance, readBalance } from '../api/catalog';
+import { CatalogError, callOperation, callOperationMock, fetchBalance, readBalance } from '../api/catalog';
 import { Fuente } from '../components/Figures';
 import { SingleCombo } from '../components/Combo';
+import { ScenarioPicker } from '../components/ScenarioPicker';
 import { countRecords, GenericResult } from '../components/GenericResult';
 import { Code, Info, Play, Reset, Sliders } from '../components/Icons';
 import { JsonView } from '../components/JsonView';
@@ -12,6 +13,8 @@ import { SourceSheet, type SourceRecord } from '../components/SourceSheet';
 import { buildRequest, fieldInRule, JSON_FORMAT_MESSAGE, listItems, previewRequest, sameValues, validate, type FormValues } from '../lib/catalogRequest';
 import { costSentenceEs, creditsText, loadCatalog, unitEs, type Catalog, type Operation, type ParamField } from '../lib/openapiCatalog';
 import { formatUsd, hasUsdPrice, usdPerCredit, type PricingPlan } from '../lib/pricing';
+import { defaultScenario } from '../lib/mock/scenarios';
+import { useScenarios } from '../lib/mock/useScenarios';
 import { usePlan } from '../lib/usePlan';
 import type { Option } from '../lib/options';
 import type { ProviderDefinition } from '../providers/types';
@@ -30,6 +33,8 @@ interface ErrorState {
   message: string;
   status?: number;
   body?: unknown;
+  /** The error comes from a simulated scenario, not from the service. */
+  simulated?: boolean;
 }
 
 interface Props {
@@ -39,6 +44,8 @@ interface Props {
   railSlot: HTMLElement | null;
   /** Whether the server holds the provider's credentials; null while unknown. */
   configured: boolean | null;
+  /** Simulated mode: runs answer with a documented scenario and touch neither the service nor the balance. */
+  simulated: boolean;
 }
 
 const PERSONAL_DATA_NOTICE = 'Esta consulta devuelve datos personales de contacto. Úsala solo con fines autorizados y conforme a la Ley N.° 29733.';
@@ -88,7 +95,7 @@ function round(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-export function CatalogWorkspace({ provider, active, railSlot, configured }: Props) {
+export function CatalogWorkspace({ provider, active, railSlot, configured, simulated }: Props) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -106,6 +113,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
   const [source, setSource] = useState<SourceRecord | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
   const [attemptedFor, setAttemptedFor] = useState<string | null>(null);
+  const [scenarioIds, setScenarioIds] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let live = true;
@@ -122,14 +130,16 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
     };
   }, [provider, attempt]);
 
-  // First balance read happens when the provider is first shown and configured.
+  // First balance read happens when the provider is first shown, configured and in real mode (it is a real call).
   useEffect(() => {
-    if (!active || configured !== true || !provider.balance || balanceRead.current) return;
+    if (!active || simulated || configured !== true || !provider.balance || balanceRead.current) return;
     balanceRead.current = true;
     void fetchBalance(provider).then((b) => b !== null && setBalance(b));
-  }, [active, configured, provider]);
+  }, [active, simulated, configured, provider]);
 
   const op = useMemo(() => catalog?.operations.find((o) => o.id === selectedId) ?? null, [catalog, selectedId]);
+  const scenarios = useScenarios(provider, op ? { kind: 'catalog', path: op.path, method: op.method } : null, simulated);
+  const scenario = (op && scenarios.find((s) => s.id === scenarioIds[op.id])) || defaultScenario(scenarios);
   const opValues: FormValues = (op && (values[op.id] ?? defaultsOf(op))) || {};
   const result = op ? (results[op.id] ?? null) : null;
   const attempted = op !== null && attemptedFor === op.id;
@@ -171,6 +181,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
     query: req.query,
     body: req.params,
     provider: provider.name,
+    ...(simulated ? { simulated: true } : {}),
   });
 
   const run = async () => {
@@ -179,10 +190,31 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
     const b = buildRequest(op, opValues);
     if (!b.ok) return;
     const { request } = b;
+    if (simulated && !scenario) return;
     const before = balance;
     setLoading(true);
     setError(null);
     try {
+      if (simulated && scenario) {
+        // Nothing leaves the browser: the answer is the documented scenario, so there is no balance to read and nothing to add to the session tally.
+        const { data, ms } = await callOperationMock(provider, scenario);
+        const at = new Date();
+        const rows = countRecords(data);
+        const estimate = op.costCredits === null ? null : op.perResult ? op.costCredits * rows : op.costCredits;
+        const record: SourceRecord = {
+          ...sourceOf(request),
+          response: data,
+          ms,
+          at,
+          rows,
+          creditsCharged: 0,
+          simulated: true,
+          scenario: { label: scenario.label, sourceLabel: scenario.sourceLabel },
+        };
+        setResults((r) => ({ ...r, [op.id]: { source: record, data, charged: 0, estimate, left: null } }));
+        setView('clasificacion');
+        return;
+      }
       const { data, ms, creditsUsed } = await callOperation(provider, request);
       const at = new Date();
       const rows = countRecords(data);
@@ -210,7 +242,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
       );
       setSessionCredits((n) => round(n + (charged ?? estimate ?? 0)));
     } catch (e) {
-      if (e instanceof CatalogError) setError({ message: e.message, status: e.status || undefined, body: e.body });
+      if (e instanceof CatalogError) setError({ message: e.message, status: e.status || undefined, body: e.body, simulated: simulated || undefined });
       else setError({ message: 'No se pudo conectar con el servicio de datos. Intenta de nuevo o avisa al administrador del módulo.' });
     } finally {
       setLoading(false);
@@ -222,9 +254,10 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
   const bounds: CostBounds = op ? costBounds(op, opValues) : { unit: null, units: null, unitsKind: null, max: null };
   const money = (credits: number) => (hasUsdPrice(plan) ? formatUsd(credits * usdPerCredit(plan)) : null);
   const showPlanPicker = provider.pricingPlans.some(hasUsdPrice);
-  const over = balance !== null && bounds.max !== null && bounds.max > balance;
+  // While simulating there is no balance to compare with and no key to wait for.
+  const over = !simulated && balance !== null && bounds.max !== null && bounds.max > balance;
   const usedPct = balance !== null && bounds.max !== null ? Math.min(100, (bounds.max / Math.max(balance, 1)) * 100) : 0;
-  const liveDisabled = configured === false;
+  const liveDisabled = !simulated && configured === false;
 
   // JSON bodies are short and their examples fill several fields at once, so every field stays in view.
   const showAll = op?.method === 'post';
@@ -235,6 +268,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
   const currentExample = op ? (op.examples.find((e) => sameValues(e.values, opValues))?.id ?? '') : '';
 
   const fuenteText = (r: Result) => {
+    if (r.source.simulated && r.source.scenario) return `${r.source.scenario.sourceLabel} · escenario «${r.source.scenario.label}»`;
     const when = (r.source.at ?? new Date()).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
     return `${provider.name}, ${op?.label ?? ''}, ${when}`;
   };
@@ -406,8 +440,16 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
                 </button>
                 <span style={{ flex: 1 }} />
                 <div className="run">
+                  {simulated && (
+                    <ScenarioPicker scenarios={scenarios} value={scenario?.id ?? ''} onChange={(id) => setScenarioIds((all) => ({ ...all, [op.id]: id }))} />
+                  )}
                   <div className="meter-col">
                     <div className={`meter${over ? ' over' : ''}`} id="live-off-note" aria-live="polite">
+                      {simulated && (
+                        <>
+                          <strong>Simulado:</strong> no consume créditos.{' '}
+                        </>
+                      )}
                       {liveDisabled ? (
                         <>La búsqueda en vivo con {provider.name} aún no está habilitada</>
                       ) : over ? (
@@ -418,10 +460,10 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
                       ) : bounds.unit === null ? (
                         <>El proveedor no indica el costo de esta operación.</>
                       ) : bounds.unit === 0 ? (
-                        <>Esta consulta no consume créditos.</>
+                        <>{simulated ? 'Una consulta real tampoco consume créditos.' : 'Esta consulta no consume créditos.'}</>
                       ) : op.perResult ? (
                         <>
-                          Usará <strong>{creditsText(bounds.unit)}</strong> por {unitEs(op.costUnit)}
+                          {simulated ? 'Una consulta real usaría' : 'Usará'} <strong>{creditsText(bounds.unit)}</strong> por {unitEs(op.costUnit)}
                           {bounds.units !== null && bounds.max !== null && (
                             <>
                               ; con {bounds.units.toLocaleString('es-PE')} {unitsWord(bounds)}, {op.costFrom ? 'desde' : 'hasta'} <strong>{creditsText(bounds.max)}</strong>
@@ -431,14 +473,14 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
                         </>
                       ) : (
                         <>
-                          Usará <strong>{creditsText(bounds.unit)}</strong>
+                          {simulated ? 'Una consulta real usaría' : 'Usará'} <strong>{creditsText(bounds.unit)}</strong>
                           {money(bounds.unit) ? <> · ≈ {money(bounds.unit)}</> : null}
                         </>
                       )}
-                      {!liveDisabled && balance !== null && <span className="meter-sub">Disponibles: {creditsText(balance)}</span>}
+                      {!simulated && !liveDisabled && balance !== null && <span className="meter-sub">Disponibles: {creditsText(balance)}</span>}
                       {!liveDisabled && op.costFrom && op.perResult && <span className="meter-sub">Puede sumar créditos por grupos de datos adicionales.</span>}
                       {!liveDisabled && op.chargeNote && <span className="meter-sub">{CHARGE_NOTE_ES[op.chargeNote]}</span>}
-                      {!liveDisabled && balance !== null && bounds.max !== null && bounds.max > 0 && (
+                      {!simulated && !liveDisabled && balance !== null && bounds.max !== null && bounds.max > 0 && (
                         <div className="capacity" aria-hidden="true">
                           <i style={{ width: `${100 - usedPct}%` }} />
                           <i className="cost" style={{ width: `${usedPct}%` }} />
@@ -462,7 +504,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
                     type="button"
                     className="primary"
                     onClick={run}
-                    disabled={loading || over || liveDisabled}
+                    disabled={loading || over || liveDisabled || (simulated && !scenario)}
                     aria-describedby={liveDisabled ? 'live-off-note' : undefined}
                     title={liveDisabled ? `La búsqueda en vivo con ${provider.name} aún no está habilitada` : undefined}
                   >
@@ -483,7 +525,10 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
 
             {error && (
               <section className="state error" role="alert">
-                <h2>La consulta no se completó{error.status ? ` (error ${error.status})` : ''}</h2>
+                <h2>
+                  La consulta no se completó{error.status ? ` (error ${error.status})` : ''}
+                  {error.simulated && <span className="sample-flag">Respuesta simulada</span>}
+                </h2>
                 <p>{error.message}</p>
                 {error.body !== undefined && error.body !== null && (
                   <details className="error-detail">
@@ -496,7 +541,15 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
 
             {!result && !error && (
               <section className="state">
-                {liveDisabled ? (
+                {simulated ? (
+                  <>
+                    <h2>Completa los datos, elige un escenario y ejecuta la consulta</h2>
+                    <p>
+                      Los datos son simulados: cada escenario muestra lo que la documentación de {provider.name} dice que devuelve esta operación en esa situación. No
+                      gasta créditos.
+                    </p>
+                  </>
+                ) : liveDisabled ? (
                   <>
                     <h2>La búsqueda en vivo con {provider.name} aún no está habilitada</h2>
                     <p>El administrador del módulo debe habilitarla.</p>
@@ -514,7 +567,10 @@ export function CatalogWorkspace({ provider, active, railSlot, configured }: Pro
               <section className="cuadro" aria-labelledby="result-title">
                 <div className="cuadro-head">
                   <div>
-                    <h2 id="result-title">Resultado de la consulta</h2>
+                    <h2 id="result-title">
+                      Resultado de la consulta
+                      {result.source.simulated && <span className="sample-flag">Respuesta simulada</span>}
+                    </h2>
                     <p className="meta">{recordsText(result.data)}</p>
                   </div>
                   <div className="tabs" role="tablist" aria-label="Vista del resultado">
@@ -568,6 +624,9 @@ function recordsText(data: unknown): string {
 function CostLine({ result, plan }: { result: Result; plan: PricingPlan }) {
   const money = (credits: number) => (hasUsdPrice(plan) ? ` ≈ ${formatUsd(credits * usdPerCredit(plan))}` : '');
   const left = result.left !== null ? ` · Te quedan ${creditsText(result.left)}` : '';
+  if (result.source.simulated) {
+    return <p className="cost-status">Respuesta simulada: no consumió créditos.</p>;
+  }
   if (result.charged !== null) {
     return result.charged === 0 ? (
       <p className="cost-status">Esta consulta no consumió créditos.{left}</p>

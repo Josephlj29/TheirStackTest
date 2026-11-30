@@ -34,6 +34,11 @@ function fetchSpec(): Promise<Schema> {
   return specPromise;
 }
 
+/** The raw OpenAPI document of TheirStack (cached); the simulated mode builds its scenarios from it. */
+export function loadTheirStackSpec(): Promise<Schema> {
+  return fetchSpec();
+}
+
 function deref(spec: Schema, node: Schema | undefined): Schema {
   let cur = node ?? {};
   for (let i = 0; i < 12 && typeof cur.$ref === 'string'; i++) {

@@ -21,8 +21,10 @@ import {
   type Option,
 } from '../lib/options';
 import { CREDITS_PER_RECORD, PRICING_PLANS, estimateCredits, formatUsd, usdPerCredit, type PricingPlan } from '../lib/pricing';
+import type { MockScenario } from '../lib/mock/scenarios';
 import { MultiCombo, SingleCombo } from './Combo';
 import { Close, Code, Columns, Info, ListTable, Play, Reset, Sliders } from './Icons';
+import { ScenarioPicker } from './ScenarioPicker';
 
 interface Props {
   mode: Mode;
@@ -45,6 +47,11 @@ interface Props {
   fieldCount: number | null;
   /** True when live search is not available (no key on the server). */
   liveDisabled: boolean;
+  /** Simulated mode: the run answers with a documented scenario, needs no key and uses no credits. */
+  simulated: boolean;
+  scenarios: MockScenario[];
+  scenarioId: string;
+  onScenario: (id: string) => void;
 }
 
 type MultiKey = 'countries' | 'roles' | 'skills' | 'seniority' | 'workplace' | 'employment' | 'funding' | 'platforms';
@@ -89,6 +96,10 @@ export function FilterPanel({
   onShowFields,
   fieldCount,
   liveDisabled,
+  simulated,
+  scenarios,
+  scenarioId,
+  onScenario,
 }: Props) {
   const [showMore, setShowMore] = useState(false);
   const domainsId = useId();
@@ -222,7 +233,7 @@ export function FilterPanel({
   const perRecord = CREDITS_PER_RECORD[mode];
   const unit = mode === 'jobs' ? 'oferta' : 'empresa';
   const money = plan.usd > 0 ? formatUsd(cost * usdPerCredit(plan)) : null;
-  const over = creditsLeft !== null && cost > creditsLeft;
+  const over = !simulated && creditsLeft !== null && cost > creditsLeft;
   const usedPct = creditsLeft !== null ? Math.min(100, (cost / Math.max(creditsLeft, 1)) * 100) : 0;
 
   return (
@@ -298,9 +309,15 @@ export function FilterPanel({
         )}
         <span style={{ flex: 1 }} />
         <div className="run">
+          {simulated && <ScenarioPicker scenarios={scenarios} value={scenarioId} onChange={onScenario} />}
           <div className="meter-col">
             <div className={`meter${over ? ' over' : ''}`} id="live-off-note" aria-live="polite">
-              {liveDisabled ? (
+              {simulated ? (
+                <>
+                  <strong>Simulado:</strong> no consume créditos. Una búsqueda real usaría hasta <strong>{cost.toLocaleString('es-PE')} créditos</strong> ({perRecord} por {unit})
+                  {money ? <> · ≈ {money}</> : null}
+                </>
+              ) : liveDisabled ? (
                 <>La búsqueda en vivo aún no está habilitada</>
               ) : over ? (
                 <>
@@ -313,7 +330,7 @@ export function FilterPanel({
                   {creditsLeft !== null && <span className="meter-sub">Disponibles: {creditsLeft.toLocaleString('es-PE')} créditos</span>}
                 </>
               )}
-              {!liveDisabled && creditsLeft !== null && (
+              {!simulated && !liveDisabled && creditsLeft !== null && (
                 <div className="capacity" aria-hidden="true">
                   <i style={{ width: `${100 - usedPct}%` }} />
                   <i className="cost" style={{ width: `${usedPct}%` }} />
@@ -328,9 +345,9 @@ export function FilterPanel({
             type="button"
             className="primary"
             onClick={onRun}
-            disabled={loading || over || liveDisabled}
-            aria-describedby={liveDisabled ? 'live-off-note' : undefined}
-            title={liveDisabled ? 'La búsqueda en vivo aún no está habilitada' : undefined}
+            disabled={loading || (simulated ? scenarios.length === 0 : over || liveDisabled)}
+            aria-describedby={!simulated && liveDisabled ? 'live-off-note' : undefined}
+            title={!simulated && liveDisabled ? 'La búsqueda en vivo aún no está habilitada' : undefined}
           >
             {loading ? <span className="loader" aria-hidden="true"><i /><i /><i /></span> : <Play />}
             {loading ? 'Buscando…' : 'Ejecutar búsqueda'}
