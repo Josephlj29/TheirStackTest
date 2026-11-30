@@ -5,6 +5,7 @@ import type { SourceRecord } from './SourceSheet';
 
 /** One-line cost of the search on screen: real charge when known, otherwise an estimate. */
 export function CostStatus({ mode, source, plan }: { mode: Mode; source: SourceRecord; plan: PricingPlan }) {
+  if (source.historical) return <p className="cost-status">Histórico: no consumió créditos ahora.</p>;
   if (source.simulated) return <p className="cost-status">{simulationMarker(source.synthetic)}: no consume créditos.</p>;
 
   const rows = source.rows ?? 0;

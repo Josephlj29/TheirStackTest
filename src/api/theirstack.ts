@@ -3,7 +3,7 @@
 
 import { runMock } from '../lib/mock/executor';
 import type { MockScenario } from '../lib/mock/scenarios';
-import type { ProviderId } from '../providers/types';
+import type { ConsultaTipo, ProviderId } from '../providers/types';
 
 export interface Metadata {
   total_results?: number | null;
@@ -213,7 +213,7 @@ export async function keyConfigured(): Promise<boolean> {
 }
 
 export interface SavePayload {
-  tipo: 'jobs' | 'companies';
+  tipo: ConsultaTipo;
   preset: string | null;
   cuerpo: Record<string, unknown>;
   respuesta: unknown;

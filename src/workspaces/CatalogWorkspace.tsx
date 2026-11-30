@@ -1,6 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CatalogError, callOperation, callOperationMock, fetchBalance, probeBalance, readBalance } from '../api/catalog';
+import { getHistory, type HistoryItem } from '../api/history';
+import { saveSearch, type SavePayload } from '../api/theirstack';
+import { HistoryBar, formatSavedAt } from '../components/HistoryBar';
+import { SaveStatus, type SaveState } from '../components/SaveStatus';
+import { redactContact, redactParams } from '../lib/redact';
+import { useHistory } from '../lib/useHistory';
 import { ConfirmRealDialog } from '../components/ConfirmRealDialog';
 import { Fuente } from '../components/Figures';
 import { SingleCombo } from '../components/Combo';
@@ -52,6 +58,21 @@ interface Props {
   configured: boolean | null;
   /** `examples` and `synthetic` answer without calling the service: they touch neither the balance nor the credits. */
   dataMode: DataMode;
+  /** Whether the test database is configured; null while unknown. */
+  storageOk: boolean | null;
+}
+
+/** Key added to the saved request so a saved answer can be matched to the operation that produced it. */
+const OPERATION_KEY = '_operacion';
+
+/** Query string (with its `?`) of a saved GET request, rebuilt from its parameters for the "Fuente" sheet. */
+function queryFromParams(params: Record<string, unknown>): string {
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null) continue;
+    for (const item of Array.isArray(v) ? v : [v]) parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(item))}`);
+  }
+  return parts.length > 0 ? `?${parts.join('&')}` : '';
 }
 
 const PERSONAL_DATA_NOTICE = 'Esta consulta devuelve datos personales de contacto. Úsala solo con fines autorizados y conforme a la Ley N.° 29733.';
@@ -101,7 +122,7 @@ function round(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-export function CatalogWorkspace({ provider, active, railSlot, configured, dataMode }: Props) {
+export function CatalogWorkspace({ provider, active, railSlot, configured, dataMode, storageOk }: Props) {
   const simulated = dataMode !== 'real';
   const synthetic = dataMode === 'synthetic';
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -125,6 +146,12 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
   const [seedBumps, setSeedBumps] = useState<Record<string, number>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [probe, setProbe] = useState<ProbeState>(PROBE_IDLE);
+  /** Outcome of saving the last live answer of each operation. */
+  const [saves, setSaves] = useState<Record<string, SaveState>>({});
+  const lastPayload = useRef<Record<string, SavePayload>>({});
+  const saveToken = useRef<Record<string, number>>({});
+  /** Operations whose saved answer was already preloaded, so it happens once. */
+  const preloaded = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let live = true;
@@ -153,8 +180,68 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
   const spec = useProviderSpec(provider, synthetic);
   const scenario = (op && scenarios.find((s) => s.id === scenarioIds[op.id])) || defaultScenario(scenarios);
   const opValues: FormValues = (op && (values[op.id] ?? defaultsOf(op))) || {};
-  const result = op ? (results[op.id] ?? null) : null;
+  const rawResult = op ? (results[op.id] ?? null) : null;
+  // Saved results are never shown among synthetic data.
+  const result = synthetic && rawResult?.source.historical ? null : rawResult;
+  /** Only some operations are saved (and so have a history); see `persistence` in the provider. */
+  const rule = op ? provider.persistence?.[op.path] : undefined;
+  const history = useHistory({ enabled: active && !synthetic && rule !== undefined, storage: storageOk, tipo: rule?.type ?? null, preset: null, limite: 60 });
+  const ofOperation = useCallback(
+    (item: HistoryItem) => typeof item.cuerpo === 'object' && item.cuerpo !== null && (item.cuerpo as Record<string, unknown>)[OPERATION_KEY] === op?.path,
+    [op],
+  );
   const attempted = op !== null && attemptedFor === op.id;
+
+  /** Brings a saved consulta back through the normal pipeline; `auto` (preload) never overwrites a result that is already on screen. */
+  const showSaved = useCallback(
+    async (item: HistoryItem, operation: Operation, auto: boolean) => {
+      const res = await getHistory(item.idConsulta);
+      if (res.status !== 'ok') return;
+      const d = res.item;
+      const { [OPERATION_KEY]: _op, ...params } = (typeof d.cuerpo === 'object' && d.cuerpo !== null && !Array.isArray(d.cuerpo) ? d.cuerpo : {}) as Record<string, unknown>;
+      void _op;
+      const at = new Date(d.fechaEjecucion);
+      const record: SourceRecord = {
+        endpoint: operation.path,
+        method: operation.method.toUpperCase() as 'GET' | 'POST',
+        query: operation.method === 'get' ? queryFromParams(params) : undefined,
+        body: params,
+        provider: provider.name,
+        response: d.respuesta,
+        ms: d.duracionMs ?? undefined,
+        at,
+        rows: countRecords(d.respuesta),
+        creditsCharged: 0,
+        historical: { idConsulta: d.idConsulta, fechaEjecucion: at },
+      };
+      const saved: Result = { source: record, data: d.respuesta, charged: 0, estimate: null, left: null };
+      setResults((r) => (auto && r[operation.id] && !r[operation.id].source.historical ? r : { ...r, [operation.id]: saved }));
+      setError(null);
+      setView('clasificacion');
+    },
+    [provider.name],
+  );
+
+  // Opening an operation with nothing on screen preloads its latest saved answer: no credits are spent.
+  useEffect(() => {
+    if (!op || !rule || history.state !== 'ready' || history.key !== `${rule.type}|*` || preloaded.current.has(op.id)) return;
+    preloaded.current.add(op.id);
+    const cur = results[op.id];
+    if (cur && !cur.source.historical) return;
+    const latest = history.items.find(ofOperation);
+    if (latest) void showSaved(latest, op, true);
+  }, [op, rule, history.state, history.key, history.items, ofOperation, results, showSaved]);
+
+  /** Runs after the answer is on screen; a newer save for the same operation supersedes an older one. */
+  const save = async (opId: string, payload: SavePayload) => {
+    lastPayload.current[opId] = payload;
+    const token = (saveToken.current[opId] = (saveToken.current[opId] ?? 0) + 1);
+    setSaves((s) => ({ ...s, [opId]: { status: 'saving' } }));
+    const outcome = await saveSearch(payload);
+    if (token !== saveToken.current[opId]) return;
+    setSaves((s) => ({ ...s, [opId]: outcome.ok ? { status: 'saved', result: outcome } : { status: 'error', result: outcome } }));
+    if (outcome.ok) history.reload();
+  };
 
   const selectOp = (id: string) => {
     setSelectedId(id);
@@ -241,6 +328,20 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
       setResults((r) => ({ ...r, [op.id]: { source: record, data, charged: null, estimate, left: null } }));
       setView('clasificacion');
 
+      // Only profile enrichment is saved, and never with personal contact data.
+      const persist = provider.persistence?.[op.path];
+      setSaves((s) => ({ ...s, [op.id]: { status: 'idle' } }));
+      if (storageOk && persist && (persist.when?.(request.params) ?? true)) {
+        void save(op.id, {
+          tipo: persist.type,
+          preset: null,
+          cuerpo: { ...redactParams(request.params), [OPERATION_KEY]: op.path },
+          respuesta: redactContact(data),
+          duracionMs: ms,
+          fechaEjecucion: new Date(at.getTime() - ms).toISOString(),
+        });
+      }
+
       // Real cost = the provider's cost header when it has one, otherwise balance before minus balance after.
       // The balance endpoint is free.
       const isBalanceOp = provider.balance?.path === op.path;
@@ -319,6 +420,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
   const currentExample = op ? (op.examples.find((e) => sameValues(e.values, opValues))?.id ?? '') : '';
 
   const fuenteText = (r: Result) => {
+    if (r.source.historical) return `${provider.name}, ${op?.label ?? ''}, guardado el ${formatSavedAt(r.source.historical.fechaEjecucion)}`;
     if (r.source.synthetic && r.source.scenario) return r.source.scenario.sourceLabel;
     if (r.source.simulated && r.source.scenario) return `${r.source.scenario.sourceLabel} · escenario «${r.source.scenario.label}»`;
     const when = (r.source.at ?? new Date()).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -589,6 +691,15 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
               </div>
             </section>
 
+            {rule && (
+              <HistoryBar
+                list={history}
+                selectedId={result?.source.historical?.idConsulta ?? null}
+                onSelect={(item) => void showSaved(item, op, false)}
+                filter={ofOperation}
+              />
+            )}
+
             {error && (
               <section className="state error" role="alert">
                 <h2>
@@ -644,8 +755,12 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
                     <h2 id="result-title">
                       Resultado de la consulta
                       {result.source.simulated && <span className="sample-flag">{simulationMarker(result.source.synthetic)}</span>}
+                      {result.source.historical && <span className="sample-flag">Histórico</span>}
                     </h2>
-                    <p className="meta">{recordsText(result.data)}</p>
+                    <p className="meta">
+                      {result.source.historical && `Resultado guardado el ${formatSavedAt(result.source.historical.fechaEjecucion)} · no consumió créditos ahora. `}
+                      {recordsText(result.data)}
+                    </p>
                   </div>
                   <div className="tabs" role="tablist" aria-label="Vista del resultado">
                     <button type="button" role="tab" className="tab" aria-selected={view === 'clasificacion'} onClick={() => setView('clasificacion')}>
@@ -669,6 +784,15 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
                   <div>
                     <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
                     <CostLine result={result} plan={plan} />
+                    {storageOk && rule && !result.source.simulated && !result.source.historical && op && (
+                      <SaveStatus
+                        state={saves[op.id] ?? { status: 'idle' }}
+                        onRetry={() => {
+                          const payload = lastPayload.current[op.id];
+                          if (payload) void save(op.id, payload);
+                        }}
+                      />
+                    )}
                   </div>
                 </div>
               </section>
@@ -726,6 +850,7 @@ function recordsText(data: unknown): string {
 function CostLine({ result, plan }: { result: Result; plan: PricingPlan }) {
   const money = (credits: number) => (hasUsdPrice(plan) ? ` ≈ ${formatUsd(credits * usdPerCredit(plan))}` : '');
   const left = result.left !== null ? ` · Te quedan ${creditsText(result.left)}` : '';
+  if (result.source.historical) return <p className="cost-status">Histórico: no consumió créditos ahora.</p>;
   if (result.source.simulated) {
     return <p className="cost-status">{simulationMarker(result.source.synthetic)}: no consumió créditos.</p>;
   }

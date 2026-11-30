@@ -1100,6 +1100,33 @@ tbody tr:focus-visible {
   margin-top: 12px;
 }
 
+/* Saved consultas: a compact selector above the result. */
+.history-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 20px;
+  margin-top: 18px;
+}
+
+.history-bar .field {
+  min-width: min(100%, 360px);
+}
+
+.history-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.history-note svg {
+  flex: none;
+}
+
 .save-status svg {
   flex: none;
 }

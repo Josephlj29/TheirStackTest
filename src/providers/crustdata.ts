@@ -178,6 +178,11 @@ export const crustdata: ProviderDefinition = {
   exampleLabels: EXAMPLES,
   balance: { path: '/account/credits', field: 'account.credits' },
   costHeader: 'X-Credits-Used',
+  // Only profile enrichment is saved.
+  persistence: {
+    '/person/enrich': { type: 'crustdata.persona' },
+    '/company/enrich': { type: 'crustdata.empresa' },
+  },
   methodNote: {
     paragraphs: [
       'Crustdata ofrece datos B2B de empresas, personas, ofertas de empleo, publicaciones y la web, tomados de una base de datos indexada. Este módulo consulta su servicio de datos; no rastrea sitios directamente.',
@@ -193,7 +198,10 @@ export const crustdata: ProviderDefinition = {
         text: 'los emails y teléfonos personales solo deben usarse con fines autorizados y conforme a la Ley N.° 29733 de Protección de Datos Personales del Perú.',
       },
       { label: 'Reproducibilidad:', text: 'cada resultado tiene su nota «Fuente» con la solicitud exacta y el JSON crudo.' },
-      { label: 'Guardado:', text: 'por ahora los resultados de Crustdata no se guardan en la base de pruebas.' },
+      {
+        label: 'Guardado:',
+        text: 'solo se guardan en la base de pruebas los perfiles de personas y empresas que consultas en «Reales», sin emails ni teléfonos personales. Las demás consultas no se guardan.',
+      },
     ],
   },
 };

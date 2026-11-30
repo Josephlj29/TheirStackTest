@@ -83,7 +83,7 @@ export default function App() {
             railSlot={railSlot}
             configured={configured(p)}
             dataMode={modeOf(p)}
-            storageOk={status?.storageConfigured === true}
+            storageOk={status ? status.storageConfigured : null}
           />
         ) : (
           <CatalogWorkspace
@@ -93,6 +93,7 @@ export default function App() {
             railSlot={railSlot}
             configured={configured(p)}
             dataMode={modeOf(p)}
+            storageOk={status ? status.storageConfigured : null}
           />
         ),
       )}

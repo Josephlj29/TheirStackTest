@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { simulationMarker } from '../lib/dataMode';
+import { formatSavedAt } from './HistoryBar';
 import { JsonView } from './JsonView';
 import { Sheet } from './Sheet';
 
@@ -26,6 +27,8 @@ export interface SourceRecord {
   /** Credits charged by this search, from the billing headers or the balance difference. */
   creditsCharged?: number | null;
   creditsRemaining?: number | null;
+  /** Saved earlier in the test database: shown again without calling the provider. */
+  historical?: { idConsulta: number; fechaEjecucion: Date; preset?: string | null };
 }
 
 export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose: () => void }) {
@@ -42,7 +45,7 @@ export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose
   return (
     <Sheet
       title="Fuente de los datos"
-      subtitle={`${source.provider ? `${source.provider} · ` : ''}${method} ${source.endpoint}${source.simulated ? ` · ${simulationMarker(source.synthetic).toLowerCase()}, no se envió al servicio` : ''}`}
+      subtitle={`${source.provider ? `${source.provider} · ` : ''}${method} ${source.endpoint}${source.simulated ? ` · ${simulationMarker(source.synthetic).toLowerCase()}, no se envió al servicio` : ''}${source.historical ? ' · histórico, guardado en la base de pruebas' : ''}`}
       tabs={tabs}
       activeTab={tab}
       onTab={setTab}
@@ -73,14 +76,25 @@ export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose
         </div>
         <div className="fact">
           <dt>Créditos cobrados</dt>
-          <dd className={!source.simulated && source.creditsCharged == null ? 'empty' : undefined}>
-            {source.simulated
+          <dd className={!source.simulated && !source.historical && source.creditsCharged == null ? 'empty' : undefined}>
+            {source.historical
+              ? 'Histórico: no consumió créditos ahora'
+              : source.simulated
               ? 'Sin costo'
               : source.creditsCharged != null
                 ? source.creditsCharged.toLocaleString('es-PE')
                 : '—'}
           </dd>
         </div>
+        {source.historical && (
+          <div className="fact wide">
+            <dt>Consulta original</dt>
+            <dd>
+              Guardada el {formatSavedAt(source.historical.fechaEjecucion)}
+              <span className="cell-sub">Consulta N.º {source.historical.idConsulta} de la base de pruebas</span>
+            </dd>
+          </div>
+        )}
         {source.simulated && source.scenario && (
           <div className="fact wide">
             <dt>{source.synthetic ? 'Datos' : 'Escenario del ejemplo'}</dt>
@@ -91,6 +105,9 @@ export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose
           </div>
         )}
       </dl>
+      {tab === 'request' && source.historical && (
+        <p className="params-note source-params-note">Solicitud guardada: es la que se envió al proveedor cuando se hizo esta consulta.</p>
+      )}
       {tab === 'request' && source.simulated && (
         <p className="params-note source-params-note">Solicitud no enviada: es la que se enviaría con los datos de ahora, en modo real.</p>
       )}

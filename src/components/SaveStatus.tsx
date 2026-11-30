@@ -4,8 +4,11 @@ import { Database } from './Icons';
 
 export type SaveState = { status: 'idle' } | { status: 'saving' } | { status: 'saved'; result: SaveResult } | { status: 'error'; result: SaveResult };
 
-/** One-line outcome of saving a live search to the test database. Renders nothing while idle. */
-export function SaveStatus({ mode, state, onRetry }: { mode: Mode; state: SaveState; onRetry: () => void }) {
+/**
+ * One-line outcome of saving a live answer to the test database. Renders nothing while idle.
+ * Without `mode` (catalog providers) the wording is neutral: no count of offers or companies.
+ */
+export function SaveStatus({ mode, state, onRetry }: { mode?: Mode; state: SaveState; onRetry: () => void }) {
   if (state.status === 'idle') return null;
 
   if (state.status === 'saving') {
@@ -25,7 +28,7 @@ export function SaveStatus({ mode, state, onRetry }: { mode: Mode; state: SaveSt
     return (
       <p className="save-status" role="status">
         <Database />
-        No se pudo guardar esta búsqueda en la base de pruebas.
+        No se pudo guardar {mode ? 'esta búsqueda' : 'este resultado'} en la base de pruebas.
         <button type="button" className="text-button" onClick={onRetry}>
           Reintentar
         </button>
@@ -42,6 +45,14 @@ export function SaveStatus({ mode, state, onRetry }: { mode: Mode; state: SaveSt
         <button type="button" className="text-button" onClick={onRetry}>
           Reintentar
         </button>
+      </p>
+    );
+  }
+  if (!mode) {
+    return (
+      <p className="save-status" role="status">
+        <Database />
+        Guardado en la base de pruebas · consulta N.º {idConsulta}
       </p>
     );
   }

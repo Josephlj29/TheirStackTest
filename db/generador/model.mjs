@@ -5,15 +5,16 @@ export const SCHEMA = 'scr';
 
 const c = (name, type, nullable, comment, fk, def) => ({ name, type, nullable, comment, fk, def });
 
-export const TABLES = [
+export const TABLES_BASE = [
   // ---------------- Catalogs ----------------
   {
     name: 'T_ConsultaTipo',
-    comment: 'Catalogo de tipos de consulta al servicio TheirStack (busqueda de ofertas o de empresas).',
+    comment: 'Catalogo de tipos de consulta a los proveedores de datos (TheirStack, EnrichLayer y Crustdata).',
     columns: [
-      c('Codigo', 'varchar(20)', false, 'Codigo del tipo de consulta: jobs o companies.'),
+      c('Codigo', 'varchar(20)', false, 'Codigo del tipo de consulta: jobs, companies, enrichlayer.persona, enrichlayer.empresa, crustdata.persona o crustdata.empresa.'),
       c('Nombre', 'varchar(100)', false, 'Nombre legible del tipo de consulta.'),
       c('Endpoint', 'varchar(100)', false, 'Ruta del servicio consultado, por ejemplo /v1/jobs/search.'),
+      c('IdProveedor', 'integer', false, 'Proveedor que atiende este tipo de consulta. Es clave foranea de T_Proveedor.', 'T_Proveedor'),
     ],
     uniques: [['Codigo']],
   },
@@ -399,7 +400,7 @@ export const TABLES = [
   // ---------------- Query ----------------
   {
     name: 'T_Consulta',
-    comment: 'Cada busqueda ejecutada contra TheirStack: solicitud y respuesta cruda completas (capa cruda).',
+    comment: 'Cada consulta ejecutada contra un proveedor (TheirStack, EnrichLayer o Crustdata): solicitud y respuesta cruda completas (capa cruda).',
     columns: [
       c('IdConsultaTipo', 'integer', false, 'Tipo de consulta. Es clave foranea de T_ConsultaTipo.', 'T_ConsultaTipo'),
       c('CodigoPreset', 'varchar(20)', true, 'Codigo de la pregunta guardada usada (P-01, E-01, etc.), si aplica.'),
@@ -409,7 +410,7 @@ export const TABLES = [
       c('EmpresaTotal', 'integer', true, 'Total de empresas informado por el servicio (metadata.total_companies).'),
       c('ResultadoTruncado', 'integer', true, 'Resultados no devueltos por falta de creditos (metadata.truncated_results).'),
       c('EmpresaTruncada', 'integer', true, 'Empresas no devueltas por falta de creditos (metadata.truncated_companies).'),
-      c('RegistroCantidad', 'integer', false, 'Cantidad de registros devueltos en data.'),
+      c('RegistroCantidad', 'integer', false, 'Cantidad de registros devueltos: elementos de data (TheirStack), perfiles coincidentes (Crustdata) o 1 por perfil (EnrichLayer).'),
       c('DuracionMs', 'integer', true, 'Duracion de la llamada al servicio en milisegundos.'),
       c('FechaEjecucion', 'timestamptz', false, 'Fecha y hora en que se ejecuto la busqueda.'),
       c('EsProcesada', 'boolean', false, 'Indica si la respuesta ya se normalizo en las tablas de detalle.', null, 'false'),
@@ -512,10 +513,22 @@ export const TABLES = [
 ];
 
 // Catalog seeds: [table, rows[{Codigo|Dominio..., Nombre...}]]
+/** Referencia a otra fila de catalogo por su clave natural; el generador la emite como subconsulta. */
+const ref = (table, key, value) => ({ ref: table, key, value });
+
 export const SEEDS = {
+  T_Proveedor: [
+    { Codigo: 'theirstack', Nombre: 'TheirStack', UrlBase: 'https://api.theirstack.com' },
+    { Codigo: 'enrichlayer', Nombre: 'EnrichLayer', UrlBase: 'https://enrichlayer.com' },
+    { Codigo: 'crustdata', Nombre: 'Crustdata', UrlBase: 'https://api.crustdata.com' },
+  ],
   T_ConsultaTipo: [
-    { Codigo: 'jobs', Nombre: 'Busqueda de ofertas', Endpoint: '/v1/jobs/search' },
-    { Codigo: 'companies', Nombre: 'Busqueda de empresas', Endpoint: '/v1/companies/search' },
+    { Codigo: 'jobs', Nombre: 'Busqueda de ofertas', Endpoint: '/v1/jobs/search', IdProveedor: ref('T_Proveedor', 'Codigo', 'theirstack') },
+    { Codigo: 'companies', Nombre: 'Busqueda de empresas', Endpoint: '/v1/companies/search', IdProveedor: ref('T_Proveedor', 'Codigo', 'theirstack') },
+    { Codigo: 'enrichlayer.persona', Nombre: 'Perfil de persona (EnrichLayer)', Endpoint: '/api/v2/profile', IdProveedor: ref('T_Proveedor', 'Codigo', 'enrichlayer') },
+    { Codigo: 'enrichlayer.empresa', Nombre: 'Perfil de empresa (EnrichLayer)', Endpoint: '/api/v2/company', IdProveedor: ref('T_Proveedor', 'Codigo', 'enrichlayer') },
+    { Codigo: 'crustdata.persona', Nombre: 'Perfil de persona (Crustdata)', Endpoint: '/person/enrich', IdProveedor: ref('T_Proveedor', 'Codigo', 'crustdata') },
+    { Codigo: 'crustdata.empresa', Nombre: 'Perfil de empresa (Crustdata)', Endpoint: '/company/enrich', IdProveedor: ref('T_Proveedor', 'Codigo', 'crustdata') },
   ],
   T_PuestoNivel: [
     ['junior', 'Junior'], ['mid_level', 'Semi senior'], ['senior', 'Senior'], ['staff', 'Staff / Lider'], ['c_level', 'Gerencia (C-level)'],
@@ -556,3 +569,249 @@ export const SEEDS = {
     { Dominio: 'ashbyhq.com', Nombre: 'Ashby', EsAts: true },
   ],
 };
+
+// ---------------- Perfiles de personas y empresas (EnrichLayer y Crustdata) ----------------
+const PROVEEDOR = {
+  name: 'T_Proveedor',
+  comment: 'Catalogo de proveedores externos de datos (TheirStack, EnrichLayer, Crustdata).',
+  columns: [
+    c('Codigo', 'varchar(30)', false, 'Codigo del proveedor: theirstack, enrichlayer o crustdata.'),
+    c('Nombre', 'varchar(100)', false, 'Nombre comercial del proveedor.'),
+    c('UrlBase', 'varchar(300)', false, 'Url base del servicio del proveedor.'),
+  ],
+  uniques: [['Codigo']],
+};
+
+/** Tablas nuevas del modulo de perfiles. Las usa el script de migracion; el script completo las agrega al final. */
+export const TABLES_PERFIL = [
+  PROVEEDOR,
+  // ---- Catalogos
+  {
+    name: 'T_Habilidad',
+    comment: 'Catalogo de habilidades profesionales que aparecen en los perfiles de personas.',
+    columns: [c('Nombre', 'varchar(300)', false, 'Nombre de la habilidad tal como lo informa el proveedor.')],
+    uniques: [['Nombre']],
+  },
+  {
+    name: 'T_Idioma',
+    comment: 'Catalogo de idiomas que aparecen en los perfiles de personas.',
+    columns: [c('Nombre', 'varchar(100)', false, 'Nombre del idioma tal como lo informa el proveedor.')],
+    uniques: [['Nombre']],
+  },
+  {
+    name: 'T_Especialidad',
+    comment: 'Catalogo de especialidades (areas de enfoque) que declaran las empresas en su perfil.',
+    columns: [c('Nombre', 'varchar(300)', false, 'Nombre de la especialidad tal como lo informa el proveedor.')],
+    uniques: [['Nombre']],
+  },
+
+  // ---- Perfil de empresa (antes que el de persona: las experiencias lo referencian)
+  {
+    name: 'T_PerfilEmpresa',
+    comment: 'Perfil de una empresa obtenido de EnrichLayer o Crustdata. Es independiente de T_Empresa (TheirStack) y se enlaza con ella por dominio cuando existe.',
+    columns: [
+      c('IdProveedor', 'integer', false, 'Proveedor que entrego el perfil. Es clave foranea de T_Proveedor.', 'T_Proveedor'),
+      c('IdExterno', 'varchar(300)', false, 'Identificador de la empresa en el proveedor (universal_name_id en EnrichLayer, crustdata_company_id en Crustdata).'),
+      c('Nombre', 'varchar(300)', false, 'Nombre de la empresa.'),
+      c('Dominio', 'varchar(200)', true, 'Dominio web principal de la empresa, en minusculas y sin www.'),
+      c('SitioWeb', 'varchar(500)', true, 'Sitio web de la empresa tal como lo informa el proveedor.'),
+      c('Descripcion', 'text', true, 'Descripcion de la empresa.'),
+      c('Lema', 'varchar(500)', true, 'Lema o eslogan de la empresa (tagline).'),
+      c('IdIndustria', 'integer', true, 'Industria de la empresa. Es clave foranea de T_Industria.', 'T_Industria'),
+      c('IdPais', 'integer', true, 'Pais de la sede. Es clave foranea de T_Pais; nulo si el pais informado no se pudo resolver.', 'T_Pais'),
+      c('PaisTexto', 'varchar(150)', true, 'Pais de la sede tal como lo informa el proveedor (codigo o nombre); se conserva aunque IdPais no se resuelva.'),
+      c('Ciudad', 'varchar(200)', true, 'Ciudad de la sede.'),
+      c('Region', 'varchar(200)', true, 'Region o estado de la sede.'),
+      c('CodigoPostal', 'varchar(30)', true, 'Codigo postal de la sede.'),
+      c('Direccion', 'varchar(500)', true, 'Direccion de la sede.'),
+      c('EmpleadoMinimo', 'integer', true, 'Limite inferior del rango de empleados.'),
+      c('EmpleadoMaximo', 'integer', true, 'Limite superior del rango de empleados; nulo si el rango es abierto (por ejemplo 10001+).'),
+      c('EmpleadoCantidad', 'integer', true, 'Cantidad de empleados informada (company_size_on_linkedin en EnrichLayer, headcount.total en Crustdata).'),
+      c('SeguidorCantidad', 'integer', true, 'Cantidad de seguidores de la empresa.'),
+      c('FundacionAnio', 'integer', true, 'Anio de fundacion.'),
+      c('EmpresaTipo', 'varchar(100)', true, 'Tipo de empresa tal como lo informa el proveedor (por ejemplo PUBLIC_COMPANY o Privately Held).'),
+      c('UrlPerfil', 'varchar(500)', true, 'Url del perfil de la empresa en la red profesional.'),
+      c('LogoUrl', 'varchar(1000)', true, 'Url del logo de la empresa.'),
+      c('FinanciamientoTotalUsd', 'numeric(20,2)', true, 'Financiamiento total recibido en dolares, cuando el proveedor lo informa.'),
+      c('IngresoEstimadoMinimoUsd', 'numeric(20,2)', true, 'Limite inferior del ingreso anual estimado en dolares (Crustdata).'),
+      c('IngresoEstimadoMaximoUsd', 'numeric(20,2)', true, 'Limite superior del ingreso anual estimado en dolares (Crustdata).'),
+      c('FechaActualizacionFuente', 'timestamptz', true, 'Fecha en que el proveedor actualizo el perfil por ultima vez.'),
+      c('IdEmpresa', 'integer', true, 'Empresa de TheirStack con el mismo dominio, si existe. Es clave foranea de T_Empresa.', 'T_Empresa'),
+    ],
+    uniques: [['IdProveedor', 'IdExterno']],
+  },
+  {
+    name: 'T_PerfilEmpresaEspecialidad',
+    comment: 'Especialidades declaradas por cada perfil de empresa.',
+    columns: [
+      c('IdPerfilEmpresa', 'integer', false, 'Perfil de empresa. Es clave foranea de T_PerfilEmpresa.', 'T_PerfilEmpresa'),
+      c('IdEspecialidad', 'integer', false, 'Especialidad. Es clave foranea de T_Especialidad.', 'T_Especialidad'),
+    ],
+    uniques: [['IdPerfilEmpresa', 'IdEspecialidad']],
+  },
+  {
+    name: 'T_PerfilEmpresaUbicacion',
+    comment: 'Ubicaciones (oficinas y sede) de cada perfil de empresa.',
+    columns: [
+      c('IdPerfilEmpresa', 'integer', false, 'Perfil de empresa. Es clave foranea de T_PerfilEmpresa.', 'T_PerfilEmpresa'),
+      c('Posicion', 'integer', false, 'Orden de la ubicacion dentro del perfil.'),
+      c('Direccion', 'varchar(500)', true, 'Direccion de la ubicacion.'),
+      c('Ciudad', 'varchar(200)', true, 'Ciudad de la ubicacion.'),
+      c('Region', 'varchar(200)', true, 'Region o estado de la ubicacion.'),
+      c('IdPais', 'integer', true, 'Pais de la ubicacion. Es clave foranea de T_Pais; nulo si no se pudo resolver.', 'T_Pais'),
+      c('PaisTexto', 'varchar(150)', true, 'Pais tal como lo informa el proveedor (codigo o nombre).'),
+      c('CodigoPostal', 'varchar(30)', true, 'Codigo postal de la ubicacion.'),
+      c('EsSede', 'boolean', false, 'Indica si la ubicacion es la sede principal.', null, 'false'),
+    ],
+    uniques: [['IdPerfilEmpresa', 'Posicion']],
+  },
+  {
+    name: 'T_PerfilEmpresaFinanciamiento',
+    comment: 'Rondas de financiamiento de cada perfil de empresa.',
+    columns: [
+      c('IdPerfilEmpresa', 'integer', false, 'Perfil de empresa. Es clave foranea de T_PerfilEmpresa.', 'T_PerfilEmpresa'),
+      c('Posicion', 'integer', false, 'Orden de la ronda dentro del perfil.'),
+      c('Ronda', 'varchar(100)', true, 'Tipo de ronda tal como lo informa el proveedor (seed, series_a, venture, etc.).'),
+      c('Fecha', 'date', true, 'Fecha en que se anuncio la ronda.'),
+      c('MontoUsd', 'numeric(20,2)', true, 'Monto levantado en dolares.'),
+      c('MontoTexto', 'varchar(100)', true, 'Monto tal como lo informo el proveedor, en texto.'),
+      c('InversionistaCantidad', 'integer', true, 'Cantidad de inversionistas de la ronda.'),
+      c('InversionistaTexto', 'varchar(2000)', true, 'Nombres de los inversionistas de la ronda, separados por coma.'),
+    ],
+    uniques: [['IdPerfilEmpresa', 'Posicion']],
+  },
+
+  // ---- Perfil de persona
+  {
+    name: 'T_PerfilPersona',
+    comment: 'Perfil profesional de una persona obtenido de EnrichLayer o Crustdata. No guarda correos ni telefonos personales.',
+    columns: [
+      c('IdProveedor', 'integer', false, 'Proveedor que entrego el perfil. Es clave foranea de T_Proveedor.', 'T_Proveedor'),
+      c('IdExterno', 'varchar(300)', false, 'Identificador de la persona en el proveedor (public_identifier en EnrichLayer, crustdata_person_id en Crustdata).'),
+      c('NombreCompleto', 'varchar(300)', true, 'Nombre completo de la persona.'),
+      c('Nombre', 'varchar(150)', true, 'Nombres de la persona.'),
+      c('Apellido', 'varchar(150)', true, 'Apellidos de la persona.'),
+      c('Titular', 'varchar(500)', true, 'Titular del perfil (headline).'),
+      c('Resumen', 'text', true, 'Resumen o presentacion del perfil.'),
+      c('Ocupacion', 'varchar(500)', true, 'Ocupacion o cargo actual.'),
+      c('IdPais', 'integer', true, 'Pais de residencia. Es clave foranea de T_Pais; nulo si el pais informado no se pudo resolver.', 'T_Pais'),
+      c('PaisTexto', 'varchar(150)', true, 'Pais tal como lo informa el proveedor (nombre o codigo); se conserva aunque IdPais no se resuelva.'),
+      c('Ciudad', 'varchar(200)', true, 'Ciudad de residencia.'),
+      c('Region', 'varchar(200)', true, 'Region o estado de residencia.'),
+      c('UbicacionTexto', 'varchar(300)', true, 'Ubicacion tal como la muestra el perfil (por ejemplo San Francisco Bay Area).'),
+      c('UrlPerfil', 'varchar(500)', true, 'Url del perfil en la red profesional.'),
+      c('FotoUrl', 'varchar(1000)', true, 'Url de la foto de perfil.'),
+      c('SeguidorCantidad', 'integer', true, 'Cantidad de seguidores del perfil.'),
+      c('ConexionCantidad', 'integer', true, 'Cantidad de conexiones del perfil.'),
+      c('ExperienciaAnio', 'numeric(6,2)', true, 'Anios de experiencia laboral total que calcula el proveedor (Crustdata).'),
+      c('FechaActualizacionFuente', 'timestamptz', true, 'Fecha en que el proveedor actualizo el perfil por ultima vez.'),
+    ],
+    uniques: [['IdProveedor', 'IdExterno']],
+  },
+  {
+    name: 'T_PerfilPersonaExperiencia',
+    comment: 'Experiencia laboral de cada perfil de persona.',
+    columns: [
+      c('IdPerfilPersona', 'integer', false, 'Perfil de persona. Es clave foranea de T_PerfilPersona.', 'T_PerfilPersona'),
+      c('Posicion', 'integer', false, 'Orden de la experiencia dentro del perfil.'),
+      c('EmpresaNombre', 'varchar(300)', true, 'Nombre de la empresa tal como aparece en el perfil.'),
+      c('EmpresaUrlPerfil', 'varchar(500)', true, 'Url del perfil de la empresa en la red profesional.'),
+      c('EmpresaIdExterno', 'varchar(300)', true, 'Identificador de la empresa en el proveedor, cuando se puede deducir (slug de la url o crustdata_company_id).'),
+      c('IdPerfilEmpresa', 'integer', true, 'Perfil de empresa si ya se consulto. Es clave foranea de T_PerfilEmpresa.', 'T_PerfilEmpresa'),
+      c('Cargo', 'varchar(500)', true, 'Cargo desempenado.'),
+      c('Descripcion', 'text', true, 'Descripcion de las funciones.'),
+      c('Ubicacion', 'varchar(300)', true, 'Ubicacion del puesto.'),
+      c('FechaInicio', 'date', true, 'Fecha de inicio; si la fuente solo informa mes o anio se completa con el primer dia.'),
+      c('FechaFin', 'date', true, 'Fecha de fin; nula mientras la experiencia siga vigente.'),
+      c('EsActual', 'boolean', false, 'Indica si la experiencia esta vigente (sin fecha de fin o en la lista de empleos actuales).', null, 'false'),
+    ],
+    uniques: [['IdPerfilPersona', 'Posicion']],
+  },
+  {
+    name: 'T_PerfilPersonaEducacion',
+    comment: 'Formacion academica de cada perfil de persona.',
+    columns: [
+      c('IdPerfilPersona', 'integer', false, 'Perfil de persona. Es clave foranea de T_PerfilPersona.', 'T_PerfilPersona'),
+      c('Posicion', 'integer', false, 'Orden de la formacion dentro del perfil.'),
+      c('InstitucionNombre', 'varchar(300)', true, 'Nombre de la institucion educativa.'),
+      c('InstitucionUrlPerfil', 'varchar(500)', true, 'Url del perfil de la institucion en la red profesional.'),
+      c('Titulo', 'varchar(300)', true, 'Titulo o grado obtenido.'),
+      c('CampoEstudio', 'varchar(300)', true, 'Campo o carrera de estudio.'),
+      c('FechaInicio', 'date', true, 'Fecha de inicio; si la fuente solo informa el anio se guarda el 1 de enero.'),
+      c('FechaFin', 'date', true, 'Fecha de fin; si la fuente solo informa el anio se guarda el 1 de enero.'),
+    ],
+    uniques: [['IdPerfilPersona', 'Posicion']],
+  },
+  {
+    name: 'T_PerfilPersonaHabilidad',
+    comment: 'Habilidades de cada perfil de persona.',
+    columns: [
+      c('IdPerfilPersona', 'integer', false, 'Perfil de persona. Es clave foranea de T_PerfilPersona.', 'T_PerfilPersona'),
+      c('IdHabilidad', 'integer', false, 'Habilidad. Es clave foranea de T_Habilidad.', 'T_Habilidad'),
+    ],
+    uniques: [['IdPerfilPersona', 'IdHabilidad']],
+  },
+  {
+    name: 'T_PerfilPersonaIdioma',
+    comment: 'Idiomas de cada perfil de persona.',
+    columns: [
+      c('IdPerfilPersona', 'integer', false, 'Perfil de persona. Es clave foranea de T_PerfilPersona.', 'T_PerfilPersona'),
+      c('IdIdioma', 'integer', false, 'Idioma. Es clave foranea de T_Idioma.', 'T_Idioma'),
+      c('NivelDominio', 'varchar(100)', true, 'Nivel de dominio tal como lo informa el proveedor (por ejemplo NATIVE_OR_BILINGUAL).'),
+    ],
+    uniques: [['IdPerfilPersona', 'IdIdioma']],
+  },
+  {
+    name: 'T_PerfilPersonaCertificacion',
+    comment: 'Certificaciones de cada perfil de persona.',
+    columns: [
+      c('IdPerfilPersona', 'integer', false, 'Perfil de persona. Es clave foranea de T_PerfilPersona.', 'T_PerfilPersona'),
+      c('Posicion', 'integer', false, 'Orden de la certificacion dentro del perfil.'),
+      c('Nombre', 'varchar(500)', true, 'Nombre de la certificacion.'),
+      c('Entidad', 'varchar(300)', true, 'Entidad que emitio la certificacion.'),
+      c('CodigoCredencial', 'varchar(200)', true, 'Numero de licencia o identificador de la credencial.'),
+      c('FechaInicio', 'date', true, 'Fecha de emision.'),
+      c('FechaFin', 'date', true, 'Fecha de vencimiento.'),
+      c('Url', 'varchar(1000)', true, 'Url de verificacion de la credencial.'),
+    ],
+    uniques: [['IdPerfilPersona', 'Posicion']],
+  },
+
+  // ---- Instantaneas por consulta
+  {
+    name: 'T_ConsultaPerfilPersona',
+    comment: 'Perfiles de persona devueltos por cada consulta, con la confianza de la coincidencia que informa el proveedor.',
+    columns: [
+      c('IdConsulta', 'integer', false, 'Consulta. Es clave foranea de T_Consulta.', 'T_Consulta'),
+      c('IdPerfilPersona', 'integer', false, 'Perfil de persona. Es clave foranea de T_PerfilPersona.', 'T_PerfilPersona'),
+      c('Posicion', 'integer', false, 'Posicion del perfil dentro de la respuesta.'),
+      c('Confianza', 'numeric(12,4)', true, 'Puntaje de confianza de la coincidencia (confidence_score de Crustdata).'),
+      c('CoincidenciaTipo', 'varchar(100)', true, 'Tipo de dato con el que se busco (match_type de Crustdata).'),
+      c('BuscadoPor', 'varchar(500)', true, 'Valor por el que se busco la coincidencia (matched_on de Crustdata).'),
+    ],
+    uniques: [['IdConsulta', 'IdPerfilPersona']],
+  },
+  {
+    name: 'T_ConsultaPerfilEmpresa',
+    comment: 'Perfiles de empresa devueltos por cada consulta, con la confianza de la coincidencia que informa el proveedor.',
+    columns: [
+      c('IdConsulta', 'integer', false, 'Consulta. Es clave foranea de T_Consulta.', 'T_Consulta'),
+      c('IdPerfilEmpresa', 'integer', false, 'Perfil de empresa. Es clave foranea de T_PerfilEmpresa.', 'T_PerfilEmpresa'),
+      c('Posicion', 'integer', false, 'Posicion del perfil dentro de la respuesta.'),
+      c('Confianza', 'numeric(12,4)', true, 'Puntaje de confianza de la coincidencia (confidence_score de Crustdata).'),
+      c('CoincidenciaTipo', 'varchar(100)', true, 'Tipo de dato con el que se busco (match_type de Crustdata).'),
+      c('BuscadoPor', 'varchar(500)', true, 'Valor por el que se busco la coincidencia (matched_on de Crustdata).'),
+    ],
+    uniques: [['IdConsulta', 'IdPerfilEmpresa']],
+  },
+];
+
+/** Orden de creacion del script completo: T_Proveedor primero (T_ConsultaTipo lo referencia), luego el modelo base y el modulo de perfiles. */
+export const TABLES = [PROVEEDOR, ...TABLES_BASE, ...TABLES_PERFIL.filter((x) => x !== PROVEEDOR)];
+
+/** Indices adicionales (no de clave foranea) por tabla nueva. */
+export const EXTRA_INDEXES = [
+  ['T_PerfilPersona', 'NombreCompleto'],
+  ['T_PerfilEmpresa', 'Dominio'],
+  ['T_PerfilPersonaExperiencia', 'EmpresaIdExterno'],
+];

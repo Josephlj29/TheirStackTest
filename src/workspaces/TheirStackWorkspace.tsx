@@ -10,7 +10,11 @@ import {
   type CreditBalance,
   type Job,
   type SavePayload,
+  type SearchResponse,
 } from '../api/theirstack';
+import { getHistory, type HistoryItem } from '../api/history';
+import { useHistory } from '../lib/useHistory';
+import { HistoryBar, formatSavedAt } from '../components/HistoryBar';
 import { companyDistributions, jobDistributions } from '../lib/classify';
 import { DEFAULT_FILTERS, ENDPOINT, PRESETS, applyPreset, toRequestBody, type Filters, type Mode } from '../lib/filters';
 import { readSkipConfirm, simulationMarker, writeSkipConfirm, type DataMode } from '../lib/dataMode';
@@ -61,6 +65,20 @@ function effectiveBody(mode: Mode, f: Filters, page: number, overrides: Record<s
 
 const FIRST_PRESET: Record<Mode, string> = { jobs: 'P-01', companies: 'E-01' };
 
+/** Builds the on-screen result of a search answer, whether it just came from the service or was saved earlier. */
+function buildResult(m: Mode, endpoint: string, body: Record<string, unknown>, data: SearchResponse<Job | Company>, extra: Partial<SourceRecord>, page: number, prev: Result | null): Result {
+  const rows = data.data ?? [];
+  const jobs = m === 'jobs' ? [...(prev?.jobs ?? []), ...(rows as Job[])] : [];
+  const companies = m === 'companies' ? [...(prev?.companies ?? []), ...(rows as Company[])] : [];
+  return {
+    source: { endpoint, body, response: data, rows: rows.length, ...extra },
+    jobs,
+    companies,
+    total: m === 'jobs' ? data.metadata?.total_results : (data.metadata?.total_companies ?? data.metadata?.total_results),
+    page,
+  };
+}
+
 function sameFilters(a: Filters, b: Filters) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -74,7 +92,8 @@ interface Props {
   configured: boolean | null;
   /** `examples` and `synthetic` answer without calling the service: they touch neither the balance nor the test database. */
   dataMode: DataMode;
-  storageOk: boolean;
+  /** Whether the test database is configured; null while unknown. */
+  storageOk: boolean | null;
 }
 
 export function TheirStackWorkspace({ provider, active, railSlot, configured: keyOk, dataMode, storageOk }: Props) {
@@ -109,16 +128,52 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
   /** Page of a real run waiting for the tester to confirm that it spends credits. */
   const [confirmPage, setConfirmPage] = useState<number | null>(null);
   const [probe, setProbe] = useState<ProbeState>(PROBE_IDLE);
+  /** "Ver todos los presets" in the history control. */
+  const [allPresets, setAllPresets] = useState(false);
+  /** History list (type + preset) already used to preload a saved result, so it is preloaded once. */
+  const preloaded = useRef<string | null>(null);
 
   const f = filters[mode];
   const preset = PRESETS.find((p) => p.code === presetCode[mode]) ?? null;
   const modified = preset ? !sameFilters(applyPreset(preset), f) : false;
-  const result = results[mode];
+  // Saved results are never shown among synthetic data.
+  const rawResult = results[mode];
+  const result = synthetic && rawResult?.source.historical ? null : rawResult;
   const modeOverrides = overrides[mode];
   const fieldsState = useResponseFields(mode);
   const selected = selectedFields[mode];
 
   useEffect(() => writeSelection(selectedFields), [selectedFields]);
+
+  const history = useHistory({ enabled: active && !synthetic, storage: storageOk, tipo: mode, preset: allPresets ? null : presetCode[mode] });
+
+  /** Brings a saved consulta back through the normal pipeline; `auto` (preload) never overwrites a result that is already on screen. */
+  const showSaved = useCallback(async (item: HistoryItem, auto: boolean) => {
+    const res = await getHistory(item.idConsulta);
+    if (res.status !== 'ok') return;
+    const d = res.item;
+    const data = d.respuesta as SearchResponse<Job | Company> | null;
+    if (!data || typeof data !== 'object') return;
+    const m: Mode = d.tipo === 'companies' ? 'companies' : 'jobs';
+    const body = typeof d.cuerpo === 'object' && d.cuerpo !== null && !Array.isArray(d.cuerpo) ? (d.cuerpo as Record<string, unknown>) : {};
+    const at = new Date(d.fechaEjecucion);
+    const saved = buildResult(m, ENDPOINT[m], body, data, { ms: d.duracionMs ?? undefined, at, historical: { idConsulta: d.idConsulta, fechaEjecucion: at, preset: d.preset } }, 0, null);
+    setResults((r) => (auto && r[m] && !r[m]!.source.historical ? r : { ...r, [m]: saved }));
+    setError(null);
+    setView('table');
+  }, []);
+
+  // Opening a mode or preset with nothing on screen preloads the latest saved consulta: no credits are spent.
+  useEffect(() => {
+    const key = `${mode}|${presetCode[mode] ?? '*'}`;
+    if (history.state !== 'ready' || history.key !== key || allPresets || preloaded.current === key) return;
+    preloaded.current = key;
+    const cur = results[mode];
+    if (cur && !cur.source.historical) return;
+    if (history.items[0]) void showSaved(history.items[0], true);
+    // A saved result of another preset must not stay under this preset's title.
+    else if (cur) setResults((r) => ({ ...r, [mode]: null }));
+  }, [history.state, history.key, history.items, mode, presetCode, allPresets, results, showSaved]);
 
   const scenarios = useScenarios(provider, { kind: 'theirstack', mode }, dataMode === 'examples');
   const spec = useProviderSpec(provider, synthetic);
@@ -146,6 +201,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
     const result = await saveSearch(payload);
     if (token !== saveToken.current[m]) return;
     setSaves((s) => ({ ...s, [m]: result.ok ? { status: 'saved', result } : { status: 'error', result } }));
+    if (result.ok) history.reload();
   };
 
   const retrySave = () => {
@@ -183,19 +239,9 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
           : {};
       const rows = data.data ?? [];
       setResults((r) => {
-        const prev = page > 0 ? r[mode] : null;
-        const jobs = mode === 'jobs' ? [...(prev?.jobs ?? []), ...(rows as Job[])] : [];
-        const companies = mode === 'companies' ? [...(prev?.companies ?? []), ...(rows as Company[])] : [];
-        return {
-          ...r,
-          [mode]: {
-            source: { endpoint, body, response: data, ms, at: new Date(), rows: rows.length, creditsCharged, creditsRemaining, ...simulation },
-            jobs,
-            companies,
-            total: mode === 'jobs' ? data.metadata?.total_results : data.metadata?.total_companies ?? data.metadata?.total_results,
-            page,
-          },
-        };
+        // "Cargar más" only appends to a live result; a saved one is replaced.
+        const prev = page > 0 && !r[mode]?.source.historical ? r[mode] : null;
+        return { ...r, [mode]: buildResult(mode, endpoint, body, data, { ms, at: new Date(), creditsCharged, creditsRemaining, ...simulation }, page, prev) };
       });
       // A simulated run charges nothing: the session tally, the balance and the test database stay as they were.
       if (!simulated) {
@@ -254,6 +300,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
     const p = PRESETS.find((x) => x.code === code);
     if (!p) return;
     setPresetCode((c) => ({ ...c, [p.mode]: code }));
+    setAllPresets(false);
     setFilters((all) => ({ ...all, [p.mode]: applyPreset(p) }));
   };
 
@@ -278,7 +325,9 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
   };
 
   const shortFuente = (r: Result) =>
-    r.source.synthetic
+    r.source.historical
+      ? `TheirStack, POST ${r.source.endpoint}${r.source.historical.preset ? ` (${r.source.historical.preset})` : ''} · histórico`
+      : r.source.synthetic
       ? 'Datos sintéticos generados según tus filtros'
       : r.source.simulated && r.source.scenario
         ? `${r.source.scenario.sourceLabel}, ejemplo de la documentación`
@@ -288,6 +337,10 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
     const when = (r.source.at ?? new Date()).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
     const count = mode === 'jobs' ? r.jobs.length : r.companies.length;
     const code = preset ? `${preset.code} · ` : '';
+    if (r.source.historical) {
+      const saved = r.source.historical.preset ? `${r.source.historical.preset} · ` : '';
+      return `${saved}TheirStack, POST ${r.source.endpoint}, ${count} registros, guardado el ${formatSavedAt(r.source.historical.fechaEjecucion)}`;
+    }
     if (r.source.synthetic && r.source.scenario) return r.source.scenario.sourceLabel;
     if (r.source.simulated && r.source.scenario) return `${r.source.scenario.sourceLabel} · escenario «${r.source.scenario.label}»`;
     return `${code}TheirStack, POST ${r.source.endpoint}, ${count} registros, ${when}`;
@@ -368,6 +421,14 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
           onRegenerate={regenerate}
         />
 
+        <HistoryBar
+          list={history}
+          selectedId={result?.source.historical?.idConsulta ?? null}
+          onSelect={(item) => void showSaved(item, false)}
+          showPreset={allPresets}
+          allPresets={{ checked: allPresets, onChange: setAllPresets }}
+        />
+
         {error && (
           <section className="state error" role="alert">
             <h2>
@@ -414,7 +475,9 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
         {result && rows === 0 && !error && (
           <section className="state">
             <h2>Ningún registro coincide</h2>
-            {result.source.synthetic ? (
+            {result.source.historical ? (
+              <p>Resultado guardado el {formatSavedAt(result.source.historical.fechaEjecucion)} · no consumió créditos ahora.</p>
+            ) : result.source.synthetic ? (
               <p>La muestra sintética quedó vacía: sube la cantidad de resultados para que se genere algún registro.</p>
             ) : result.source.simulated ? (
               <p>Así responde el servicio cuando la búsqueda no encuentra nada: la lista llega vacía y no se cobra.</p>
@@ -423,7 +486,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
             )}
             <CostStatus mode={mode} source={result.source} plan={plan} />
             <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
-            {storageOk && !result.source.simulated && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
+            {storageOk && !result.source.simulated && !result.source.historical && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
           </section>
         )}
 
@@ -443,8 +506,10 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                   <h2 id="cuadro-title">
                     <span className="num">Cuadro 4.</span> {mode === 'jobs' ? 'Ofertas encontradas' : 'Empresas encontradas'} ({rows})
                     {result.source.simulated && <span className="sample-flag">{simulationMarker(result.source.synthetic)}</span>}
+                    {result.source.historical && <span className="sample-flag">Histórico</span>}
                   </h2>
                   <p className="meta">
+                    {result.source.historical && `Resultado guardado el ${formatSavedAt(result.source.historical.fechaEjecucion)} · no consumió créditos ahora. `}
                     {result.total != null
                       ? result.source.simulated
                         ? `${result.source.synthetic ? 'Total inventado' : 'Total que informa el ejemplo de la documentación'}: ${result.total.toLocaleString('es-PE')} · `
@@ -490,7 +555,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                     </p>
                   )}
                   {result.source.synthetic && <p className="cost-status">Son registros inventados que siguen tus filtros: no son datos reales.</p>}
-                  {storageOk && !result.source.simulated && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
+                  {storageOk && !result.source.simulated && !result.source.historical && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
                 </div>
                 <div className="foot-actions">
                   <button
@@ -502,7 +567,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                     <Download />
                     Descargar CSV
                   </button>
-                  {!result.source.simulated && lastPageFull && (
+                  {!result.source.simulated && !result.source.historical && lastPageFull && (
                     <button type="button" className="secondary" disabled={loading} onClick={() => requestRun(result.page + 1)}>
                       Cargar {pageSize} más ({estimateCredits(mode, pageSize)} créditos)
                     </button>

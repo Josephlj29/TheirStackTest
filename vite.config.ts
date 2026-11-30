@@ -2,6 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { redactContact, redactParams } from './src/lib/redact';
 
 interface StorageConfig {
   url: string;
@@ -10,11 +11,16 @@ interface StorageConfig {
   user: string;
 }
 
+/** TheirStack searches and profile enrichment of the catalog providers. */
+const SEARCH_TYPES = ['jobs', 'companies'];
+const PROFILE_TYPES = ['enrichlayer.persona', 'enrichlayer.empresa', 'crustdata.persona', 'crustdata.empresa'];
+const ALL_TYPES = [...SEARCH_TYPES, ...PROFILE_TYPES];
+
 interface SavePayload {
-  tipo: 'jobs' | 'companies';
+  tipo: string;
   preset?: string | null;
   cuerpo?: unknown;
-  respuesta: Record<string, unknown>;
+  respuesta: Record<string, unknown> | unknown[];
   duracionMs?: number | null;
   fechaEjecucion?: string;
 }
@@ -33,7 +39,7 @@ async function readBody(req: IncomingMessage): Promise<string> {
 }
 
 /** Calls one PostgreSQL function through PostgREST. Parameter names must be lowercase. */
-async function callRpc(cfg: StorageConfig, name: string, params: Record<string, unknown>) {
+async function callRpcRows(cfg: StorageConfig, name: string, params: Record<string, unknown>): Promise<Record<string, unknown>[]> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -54,15 +60,82 @@ async function callRpc(cfg: StorageConfig, name: string, params: Record<string, 
     const e = (json ?? {}) as { code?: string; message?: string };
     throw new Error(`${name} HTTP ${res.status}${e.code ? ` [${e.code}]` : ''}: ${e.message ?? text.slice(0, 300)}`);
   }
-  const row = Array.isArray(json) ? json[0] : json;
-  return (row ?? {}) as Record<string, unknown>;
+  if (Array.isArray(json)) return json as Record<string, unknown>[];
+  return json ? [json as Record<string, unknown>] : [];
 }
 
-/** Saves every live search to the test database. The secret key never leaves this process. */
+/** First row returned by the function (empty object when there is none). */
+async function callRpc(cfg: StorageConfig, name: string, params: Record<string, unknown>) {
+  return (await callRpcRows(cfg, name, params))[0] ?? {};
+}
+
+/** A JSON column may come back as text; returns the parsed value either way. */
+function parseJsonColumn(value: unknown): unknown {
+  if (typeof value !== 'string') return value ?? null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
+function historyItem(row: Record<string, unknown>) {
+  return {
+    idConsulta: Number(row.IdConsulta),
+    tipo: String(row.CodigoConsultaTipo ?? ''),
+    proveedor: row.CodigoProveedor == null ? null : String(row.CodigoProveedor),
+    preset: row.CodigoPreset == null ? null : String(row.CodigoPreset),
+    fechaEjecucion: String(row.FechaEjecucion ?? ''),
+    registros: Number(row.RegistroCantidad ?? 0),
+    procesada: row.EsProcesada === true,
+    cuerpo: parseJsonColumn(row.CuerpoSolicitud),
+  };
+}
+
+/** Saves live answers to the test database and lists them back. The secret key never leaves this process. */
 function storagePlugin(cfg: StorageConfig | null): Plugin {
   return {
     name: 'scraping-test-storage',
     configureServer(server) {
+      // GET /__historial?tipo=&preset=&dias=&limite=  ·  GET /__historial/:id
+      server.middlewares.use('/__historial', async (req, res) => {
+        if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' });
+        if (!cfg) return sendJson(res, 503, { ok: false, error: 'not_configured' });
+        const url = new URL(req.url ?? '/', 'http://localhost');
+        const idMatch = /^\/(\d+)\/?$/.exec(url.pathname);
+        try {
+          if (idMatch) {
+            const rows = await callRpcRows(cfg, 'SP_ConsultaObtener', { p_idconsulta: Number(idMatch[1]) });
+            const row = rows[0];
+            if (!row) return sendJson(res, 404, { ok: false, error: 'not_found' });
+            return sendJson(res, 200, {
+              ok: true,
+              item: { ...historyItem(row), respuesta: parseJsonColumn(row.RespuestaJson), duracionMs: row.DuracionMs == null ? null : Number(row.DuracionMs) },
+            });
+          }
+          const tipo = url.searchParams.get('tipo') ?? '';
+          const preset = url.searchParams.get('preset');
+          const dias = Number(url.searchParams.get('dias') ?? 90);
+          const limite = Number(url.searchParams.get('limite') ?? 20);
+          if (!ALL_TYPES.includes(tipo) || (preset !== null && !/^[A-Za-z0-9_-]{1,20}$/.test(preset)) || !Number.isInteger(dias) || dias < 1 || dias > 3650) {
+            return sendJson(res, 400, { ok: false, error: 'invalid_input' });
+          }
+          const rows = await callRpcRows(cfg, 'SP_ConsultaListar', {
+            p_codigoconsultatipo: tipo,
+            p_codigopreset: preset || null,
+            p_fechadesde: new Date(Date.now() - dias * 86_400_000).toISOString(),
+          });
+          const items = rows
+            .map(historyItem)
+            .sort((a, b) => Date.parse(b.fechaEjecucion) - Date.parse(a.fechaEjecucion))
+            .slice(0, Number.isInteger(limite) ? Math.min(Math.max(limite, 1), 100) : 20);
+          return sendJson(res, 200, { ok: true, items });
+        } catch (e) {
+          console.error('[historial]', e instanceof Error ? e.message : e);
+          return sendJson(res, 200, { ok: false, error: 'read_failed' });
+        }
+      });
+
       server.middlewares.use('/__guardar', async (req, res) => {
         if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' });
         if (!cfg) return sendJson(res, 503, { ok: false, error: 'not_configured' });
@@ -73,17 +146,27 @@ function storagePlugin(cfg: StorageConfig | null): Plugin {
         } catch {
           return sendJson(res, 400, { ok: false, error: 'invalid_json' });
         }
-        const validResponse = payload && typeof payload.respuesta === 'object' && payload.respuesta !== null && !Array.isArray(payload.respuesta);
-        if (!payload || (payload.tipo !== 'jobs' && payload.tipo !== 'companies') || !validResponse) {
+        const isProfile = !!payload && PROFILE_TYPES.includes(payload.tipo);
+        const r = payload?.respuesta;
+        // TheirStack answers are objects; profile enrichment of the catalog providers may also be a list.
+        const validResponse = typeof r === 'object' && r !== null && (isProfile || !Array.isArray(r));
+        if (!payload || !ALL_TYPES.includes(payload.tipo) || !validResponse) {
           return sendJson(res, 400, { ok: false, error: 'invalid_input' });
+        }
+        // Profiles never reach the database with personal contact data, even if a client forgot to remove it.
+        let cuerpo: unknown = payload.cuerpo ?? {};
+        let respuesta: unknown = payload.respuesta;
+        if (isProfile) {
+          respuesta = redactContact(payload.respuesta);
+          if (typeof cuerpo === 'object' && cuerpo !== null && !Array.isArray(cuerpo)) cuerpo = redactParams(cuerpo as Record<string, unknown>);
         }
 
         try {
           const registered = await callRpc(cfg, 'SP_ConsultaRegistrar', {
             p_codigoconsultatipo: payload.tipo,
             p_codigopreset: payload.preset ?? null,
-            p_cuerposolicitud: payload.cuerpo ?? {},
-            p_respuestajson: payload.respuesta,
+            p_cuerposolicitud: cuerpo,
+            p_respuestajson: respuesta,
             p_duracionms: typeof payload.duracionMs === 'number' ? Math.round(payload.duracionMs) : null,
             p_fechaejecucion: payload.fechaEjecucion ?? new Date().toISOString(),
             p_usuario: cfg.user,

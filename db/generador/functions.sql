@@ -1106,8 +1106,12 @@ $$;
 -- Descripcion: Registra una busqueda en la capa cruda: guarda la solicitud y la respuesta completas en
 --              T_Consulta y descompone la solicitud en T_ConsultaParametro y T_ConsultaParametroValor.
 --              Devuelve el Id de la consulta creada.
+-- Modificado por: Joseph Llanque - 2026-11-30
+--              Acepta los tipos de EnrichLayer y Crustdata; la respuesta puede ser un arreglo (Crustdata) y
+--              RegistroCantidad se calcula con F_RespuestaRegistroContar.
 -- Parametros entrada:
---     p_CodigoConsultaTipo TEXT - jobs o companies
+--     p_CodigoConsultaTipo TEXT - jobs, companies, enrichlayer.persona, enrichlayer.empresa,
+--                                 crustdata.persona o crustdata.empresa
 --     p_CodigoPreset TEXT - Codigo de la pregunta guardada (P-01, E-01...), opcional
 --     p_CuerpoSolicitud JSONB - Cuerpo exacto enviado al servicio
 --     p_RespuestaJson JSONB - Respuesta cruda completa del servicio
@@ -1132,11 +1136,14 @@ AS $$
 DECLARE
 	v_IdConsulta INTEGER;
 	v_IdConsultaTipo INTEGER;
+	v_CodigoProveedor TEXT;
 	v_IdConsultaParametro INTEGER;
 	v_Parametro RECORD;
 BEGIN
-	SELECT CT."Id" INTO v_IdConsultaTipo
+	SELECT CT."Id", PV."Codigo"
+	INTO v_IdConsultaTipo, v_CodigoProveedor
 	FROM scr."T_ConsultaTipo" CT
+		INNER JOIN scr."T_Proveedor" PV ON PV."Id" = CT."IdProveedor"
 	WHERE CT."Codigo" = p_CodigoConsultaTipo
 		AND CT."Estado" = TRUE;
 
@@ -1168,7 +1175,7 @@ BEGIN
 		,(p_RespuestaJson->'metadata'->>'total_companies')::INTEGER
 		,(p_RespuestaJson->'metadata'->>'truncated_results')::INTEGER
 		,(p_RespuestaJson->'metadata'->>'truncated_companies')::INTEGER
-		,COALESCE(JSONB_ARRAY_LENGTH(CASE WHEN JSONB_TYPEOF(p_RespuestaJson->'data') = 'array' THEN p_RespuestaJson->'data' END), 0)
+		,scr."F_RespuestaRegistroContar"(p_RespuestaJson, v_CodigoProveedor)
 		,p_DuracionMs
 		,COALESCE(p_FechaEjecucion, NOW())
 		,p_Usuario
@@ -1228,6 +1235,11 @@ $$;
 --              borra lo que la consulta habia generado (tablas T_Consulta*) y lo vuelve a construir.
 --              Las ofertas y empresas se actualizan sin perder datos previos. Si falla, guarda el error
 --              en T_Consulta.ProcesamientoError y lo devuelve, sin dejar datos a medias.
+-- Modificado por: Joseph Llanque - 2026-11-30
+--              Despacha segun el tipo de consulta: jobs y companies siguen la logica de TheirStack; los tipos
+--              enrichlayer.persona, enrichlayer.empresa, crustdata.persona y crustdata.empresa normalizan
+--              perfiles con F_ConsultaPerfilProcesar. Para los perfiles, OfertaCantidad es siempre 0 y
+--              EmpresaCantidad es la cantidad de perfiles de empresa normalizados.
 -- Parametros entrada:
 --     p_IdConsulta INTEGER - Id de T_Consulta
 --     p_Usuario TEXT - Usuario de auditoria
@@ -1269,6 +1281,10 @@ DECLARE
 	v_CodigoCoincidencia_Frase CONSTANT TEXT := 'frase';
 	v_CodigoCoincidencia_Palabra CONSTANT TEXT := 'palabra';
 	v_CodigoTipo_Oferta CONSTANT TEXT := 'jobs';
+	v_CodigoTipo_PerfilPersona_EnrichLayer CONSTANT TEXT := 'enrichlayer.persona';
+	v_CodigoTipo_PerfilEmpresa_EnrichLayer CONSTANT TEXT := 'enrichlayer.empresa';
+	v_CodigoTipo_PerfilPersona_Crustdata CONSTANT TEXT := 'crustdata.persona';
+	v_CodigoTipo_PerfilEmpresa_Crustdata CONSTANT TEXT := 'crustdata.empresa';
 BEGIN
 	SELECT CT."Codigo", C."RespuestaJson"
 	INTO v_CodigoConsultaTipo, v_RespuestaJson
@@ -1285,55 +1301,100 @@ BEGIN
 	SELECT CTI."Id" INTO v_IdCoincidenciaTipo_Palabra FROM scr."T_CoincidenciaTipo" CTI WHERE CTI."Codigo" = v_CodigoCoincidencia_Palabra;
 
 	BEGIN
-		/** Limpieza de lo generado por un procesamiento anterior de esta consulta */
-		DELETE FROM scr."T_ConsultaOfertaCoincidencia" COC
-		USING scr."T_ConsultaOferta" CO
-		WHERE COC."IdConsultaOferta" = CO."Id"
-			AND CO."IdConsulta" = p_IdConsulta;
-		DELETE FROM scr."T_ConsultaOferta" CO WHERE CO."IdConsulta" = p_IdConsulta;
-		DELETE FROM scr."T_ConsultaEmpresaPalabraClave" CEPC
-		USING scr."T_ConsultaEmpresa" CE
-		WHERE CEPC."IdConsultaEmpresa" = CE."Id"
-			AND CE."IdConsulta" = p_IdConsulta;
-		DELETE FROM scr."T_ConsultaEmpresaOferta" CEO
-		USING scr."T_ConsultaEmpresa" CE
-		WHERE CEO."IdConsultaEmpresa" = CE."Id"
-			AND CE."IdConsulta" = p_IdConsulta;
-		DELETE FROM scr."T_ConsultaEmpresa" CE WHERE CE."IdConsulta" = p_IdConsulta;
+		IF v_CodigoConsultaTipo IN (
+			v_CodigoTipo_PerfilPersona_EnrichLayer
+			,v_CodigoTipo_PerfilEmpresa_EnrichLayer
+			,v_CodigoTipo_PerfilPersona_Crustdata
+			,v_CodigoTipo_PerfilEmpresa_Crustdata
+		) THEN
+			/** ---------- Perfiles de personas y empresas (EnrichLayer y Crustdata) ---------- */
+			SELECT PR."EmpresaCantidad" INTO v_EmpresaCantidad
+			FROM scr."F_ConsultaPerfilProcesar"(p_IdConsulta, v_CodigoConsultaTipo, v_RespuestaJson, p_Usuario) PR;
+		ELSE
+			/** Limpieza de lo generado por un procesamiento anterior de esta consulta */
+			DELETE FROM scr."T_ConsultaOfertaCoincidencia" COC
+			USING scr."T_ConsultaOferta" CO
+			WHERE COC."IdConsultaOferta" = CO."Id"
+				AND CO."IdConsulta" = p_IdConsulta;
+			DELETE FROM scr."T_ConsultaOferta" CO WHERE CO."IdConsulta" = p_IdConsulta;
+			DELETE FROM scr."T_ConsultaEmpresaPalabraClave" CEPC
+			USING scr."T_ConsultaEmpresa" CE
+			WHERE CEPC."IdConsultaEmpresa" = CE."Id"
+				AND CE."IdConsulta" = p_IdConsulta;
+			DELETE FROM scr."T_ConsultaEmpresaOferta" CEO
+			USING scr."T_ConsultaEmpresa" CE
+			WHERE CEO."IdConsultaEmpresa" = CE."Id"
+				AND CE."IdConsulta" = p_IdConsulta;
+			DELETE FROM scr."T_ConsultaEmpresa" CE WHERE CE."IdConsulta" = p_IdConsulta;
 
-		FOR v_Elemento, v_Posicion IN
-			SELECT EL.Valor, EL.Posicion
-			FROM JSONB_ARRAY_ELEMENTS(CASE WHEN JSONB_TYPEOF(v_RespuestaJson->'data') = 'array' THEN v_RespuestaJson->'data' ELSE '[]'::JSONB END) WITH ORDINALITY AS EL(Valor, Posicion)
-		LOOP
-			IF v_CodigoConsultaTipo = v_CodigoTipo_Oferta THEN
-				/** ---------- Busqueda de ofertas ---------- */
-				v_IdEmpresa := scr."F_EmpresaAsegurar"(v_Elemento->'company_object', p_Usuario);
-				v_IdOferta := scr."F_OfertaAsegurar"(v_Elemento, v_IdEmpresa, p_Usuario);
-				CONTINUE WHEN v_IdOferta IS NULL;
-				v_OfertaCantidad := v_OfertaCantidad + 1;
+			FOR v_Elemento, v_Posicion IN
+				SELECT EL.Valor, EL.Posicion
+				FROM JSONB_ARRAY_ELEMENTS(CASE WHEN JSONB_TYPEOF(v_RespuestaJson->'data') = 'array' THEN v_RespuestaJson->'data' ELSE '[]'::JSONB END) WITH ORDINALITY AS EL(Valor, Posicion)
+			LOOP
+				IF v_CodigoConsultaTipo = v_CodigoTipo_Oferta THEN
+					/** ---------- Busqueda de ofertas ---------- */
+					v_IdEmpresa := scr."F_EmpresaAsegurar"(v_Elemento->'company_object', p_Usuario);
+					v_IdOferta := scr."F_OfertaAsegurar"(v_Elemento, v_IdEmpresa, p_Usuario);
+					CONTINUE WHEN v_IdOferta IS NULL;
+					v_OfertaCantidad := v_OfertaCantidad + 1;
 
-				INSERT INTO scr."T_ConsultaOferta" ("IdConsulta", "IdOferta", "Posicion", "SegmentoCoincidenteJson", "UsuarioCreacion", "UsuarioModificacion")
-				VALUES (p_IdConsulta, v_IdOferta, v_Posicion, CASE WHEN JSONB_TYPEOF(v_Elemento->'matching_phrase_segments') = 'object' THEN v_Elemento->'matching_phrase_segments' END, p_Usuario, p_Usuario)
-				ON CONFLICT ("IdConsulta", "IdOferta") DO NOTHING
-				RETURNING "Id" INTO v_IdConsultaOferta;
+					INSERT INTO scr."T_ConsultaOferta" ("IdConsulta", "IdOferta", "Posicion", "SegmentoCoincidenteJson", "UsuarioCreacion", "UsuarioModificacion")
+					VALUES (p_IdConsulta, v_IdOferta, v_Posicion, CASE WHEN JSONB_TYPEOF(v_Elemento->'matching_phrase_segments') = 'object' THEN v_Elemento->'matching_phrase_segments' END, p_Usuario, p_Usuario)
+					ON CONFLICT ("IdConsulta", "IdOferta") DO NOTHING
+					RETURNING "Id" INTO v_IdConsultaOferta;
 
-				IF v_IdConsultaOferta IS NOT NULL THEN
-					IF JSONB_TYPEOF(v_Elemento->'matching_phrases') = 'array' THEN
-						INSERT INTO scr."T_ConsultaOfertaCoincidencia" ("IdConsultaOferta", "IdCoincidenciaTipo", "Posicion", "Texto", "UsuarioCreacion", "UsuarioModificacion")
-						SELECT v_IdConsultaOferta, v_IdCoincidenciaTipo_Frase, EL.Posicion, EL.Valor, p_Usuario, p_Usuario
-						FROM JSONB_ARRAY_ELEMENTS_TEXT(v_Elemento->'matching_phrases') WITH ORDINALITY AS EL(Valor, Posicion);
+					IF v_IdConsultaOferta IS NOT NULL THEN
+						IF JSONB_TYPEOF(v_Elemento->'matching_phrases') = 'array' THEN
+							INSERT INTO scr."T_ConsultaOfertaCoincidencia" ("IdConsultaOferta", "IdCoincidenciaTipo", "Posicion", "Texto", "UsuarioCreacion", "UsuarioModificacion")
+							SELECT v_IdConsultaOferta, v_IdCoincidenciaTipo_Frase, EL.Posicion, EL.Valor, p_Usuario, p_Usuario
+							FROM JSONB_ARRAY_ELEMENTS_TEXT(v_Elemento->'matching_phrases') WITH ORDINALITY AS EL(Valor, Posicion);
+						END IF;
+						IF JSONB_TYPEOF(v_Elemento->'matching_words') = 'array' THEN
+							INSERT INTO scr."T_ConsultaOfertaCoincidencia" ("IdConsultaOferta", "IdCoincidenciaTipo", "Posicion", "Texto", "UsuarioCreacion", "UsuarioModificacion")
+							SELECT v_IdConsultaOferta, v_IdCoincidenciaTipo_Palabra, EL.Posicion, EL.Valor, p_Usuario, p_Usuario
+							FROM JSONB_ARRAY_ELEMENTS_TEXT(v_Elemento->'matching_words') WITH ORDINALITY AS EL(Valor, Posicion);
+						END IF;
 					END IF;
-					IF JSONB_TYPEOF(v_Elemento->'matching_words') = 'array' THEN
-						INSERT INTO scr."T_ConsultaOfertaCoincidencia" ("IdConsultaOferta", "IdCoincidenciaTipo", "Posicion", "Texto", "UsuarioCreacion", "UsuarioModificacion")
-						SELECT v_IdConsultaOferta, v_IdCoincidenciaTipo_Palabra, EL.Posicion, EL.Valor, p_Usuario, p_Usuario
-						FROM JSONB_ARRAY_ELEMENTS_TEXT(v_Elemento->'matching_words') WITH ORDINALITY AS EL(Valor, Posicion);
-					END IF;
-				END IF;
 
-				IF v_IdEmpresa IS NOT NULL THEN
-					INSERT INTO scr."T_ConsultaEmpresa" (
+					IF v_IdEmpresa IS NOT NULL THEN
+						INSERT INTO scr."T_ConsultaEmpresa" (
+							"IdConsulta"
+							,"IdEmpresa"
+							,"EsResultadoDirecto"
+							,"OfertaTotal"
+							,"Oferta30DiaCantidad"
+							,"OfertaEncontradaCantidad"
+							,"TecnologiaCantidad"
+							,"PalabraClaveCantidad"
+							,"InteresCompraTemaCantidad"
+							,"UsuarioCreacion"
+							,"UsuarioModificacion"
+						)
+						VALUES (
+							p_IdConsulta
+							,v_IdEmpresa
+							,FALSE
+							,(v_Elemento->'company_object'->>'num_jobs')::INTEGER
+							,(v_Elemento->'company_object'->>'num_jobs_last_30_days')::INTEGER
+							,(v_Elemento->'company_object'->>'num_jobs_found')::INTEGER
+							,(v_Elemento->'company_object'->>'num_technologies')::INTEGER
+							,(v_Elemento->'company_object'->>'num_keywords')::INTEGER
+							,(v_Elemento->'company_object'->>'num_buying_intent_topics')::INTEGER
+							,p_Usuario
+							,p_Usuario
+						)
+						ON CONFLICT ("IdConsulta", "IdEmpresa") DO NOTHING;
+					END IF;
+				ELSE
+					/** ---------- Busqueda de empresas ---------- */
+					v_IdEmpresa := scr."F_EmpresaAsegurar"(v_Elemento, p_Usuario);
+					CONTINUE WHEN v_IdEmpresa IS NULL;
+					v_EmpresaCantidad := v_EmpresaCantidad + 1;
+
+					INSERT INTO scr."T_ConsultaEmpresa" AS CE (
 						"IdConsulta"
 						,"IdEmpresa"
+						,"Posicion"
 						,"EsResultadoDirecto"
 						,"OfertaTotal"
 						,"Oferta30DiaCantidad"
@@ -1347,132 +1408,98 @@ BEGIN
 					VALUES (
 						p_IdConsulta
 						,v_IdEmpresa
-						,FALSE
-						,(v_Elemento->'company_object'->>'num_jobs')::INTEGER
-						,(v_Elemento->'company_object'->>'num_jobs_last_30_days')::INTEGER
-						,(v_Elemento->'company_object'->>'num_jobs_found')::INTEGER
-						,(v_Elemento->'company_object'->>'num_technologies')::INTEGER
-						,(v_Elemento->'company_object'->>'num_keywords')::INTEGER
-						,(v_Elemento->'company_object'->>'num_buying_intent_topics')::INTEGER
+						,v_Posicion
+						,TRUE
+						,(v_Elemento->>'num_jobs')::INTEGER
+						,(v_Elemento->>'num_jobs_last_30_days')::INTEGER
+						,(v_Elemento->>'num_jobs_found')::INTEGER
+						,(v_Elemento->>'num_technologies')::INTEGER
+						,(v_Elemento->>'num_keywords')::INTEGER
+						,(v_Elemento->>'num_buying_intent_topics')::INTEGER
 						,p_Usuario
 						,p_Usuario
 					)
-					ON CONFLICT ("IdConsulta", "IdEmpresa") DO NOTHING;
-				END IF;
-			ELSE
-				/** ---------- Busqueda de empresas ---------- */
-				v_IdEmpresa := scr."F_EmpresaAsegurar"(v_Elemento, p_Usuario);
-				CONTINUE WHEN v_IdEmpresa IS NULL;
-				v_EmpresaCantidad := v_EmpresaCantidad + 1;
+					ON CONFLICT ("IdConsulta", "IdEmpresa") DO UPDATE SET
+						"Posicion" = EXCLUDED."Posicion"
+						,"EsResultadoDirecto" = TRUE
+					RETURNING CE."Id" INTO v_IdConsultaEmpresa;
 
-				INSERT INTO scr."T_ConsultaEmpresa" AS CE (
-					"IdConsulta"
-					,"IdEmpresa"
-					,"Posicion"
-					,"EsResultadoDirecto"
-					,"OfertaTotal"
-					,"Oferta30DiaCantidad"
-					,"OfertaEncontradaCantidad"
-					,"TecnologiaCantidad"
-					,"PalabraClaveCantidad"
-					,"InteresCompraTemaCantidad"
-					,"UsuarioCreacion"
-					,"UsuarioModificacion"
-				)
-				VALUES (
-					p_IdConsulta
-					,v_IdEmpresa
-					,v_Posicion
-					,TRUE
-					,(v_Elemento->>'num_jobs')::INTEGER
-					,(v_Elemento->>'num_jobs_last_30_days')::INTEGER
-					,(v_Elemento->>'num_jobs_found')::INTEGER
-					,(v_Elemento->>'num_technologies')::INTEGER
-					,(v_Elemento->>'num_keywords')::INTEGER
-					,(v_Elemento->>'num_buying_intent_topics')::INTEGER
-					,p_Usuario
-					,p_Usuario
-				)
-				ON CONFLICT ("IdConsulta", "IdEmpresa") DO UPDATE SET
-					"Posicion" = EXCLUDED."Posicion"
-					,"EsResultadoDirecto" = TRUE
-				RETURNING CE."Id" INTO v_IdConsultaEmpresa;
-
-				/** Tecnologias (technologies_found) y palabras clave (keywords_found) con sus metricas */
-				FOR v_Detalle, v_EsTecnologia IN
-					SELECT EL.Valor, TRUE FROM JSONB_ARRAY_ELEMENTS(CASE WHEN JSONB_TYPEOF(v_Elemento->'technologies_found') = 'array' THEN v_Elemento->'technologies_found' ELSE '[]'::JSONB END) AS EL(Valor)
-					UNION ALL
-					SELECT EL.Valor, FALSE FROM JSONB_ARRAY_ELEMENTS(CASE WHEN JSONB_TYPEOF(v_Elemento->'keywords_found') = 'array' THEN v_Elemento->'keywords_found' ELSE '[]'::JSONB END) AS EL(Valor)
-				LOOP
-					v_IdPalabraClave := scr."F_PalabraClaveDesdeObjetoAsegurar"(v_Detalle->'technology', p_Usuario);
-					CONTINUE WHEN v_IdPalabraClave IS NULL;
-					SELECT CN."Id" INTO v_IdConfianzaNivel FROM scr."T_ConfianzaNivel" CN WHERE CN."Codigo" = v_Detalle->>'confidence';
-
-					INSERT INTO scr."T_ConsultaEmpresaPalabraClave" AS CEPC (
-						"IdConsultaEmpresa"
-						,"IdPalabraClave"
-						,"EsTecnologiaEncontrada"
-						,"EsPalabraClaveEncontrada"
-						,"IdConfianzaNivel"
-						,"OfertaCantidad"
-						,"Oferta7DiaCantidad"
-						,"Oferta30DiaCantidad"
-						,"Oferta180DiaCantidad"
-						,"PrimeraDeteccionFecha"
-						,"UltimaDeteccionFecha"
-						,"CategoriaRanking"
-						,"CategoriaOcurrenciaRelativa"
-						,"PuntajeTheirStack"
-						,"UsuarioCreacion"
-						,"UsuarioModificacion"
-					)
-					VALUES (
-						v_IdConsultaEmpresa
-						,v_IdPalabraClave
-						,v_EsTecnologia
-						,NOT v_EsTecnologia
-						,v_IdConfianzaNivel
-						,(v_Detalle->>'jobs')::INTEGER
-						,(v_Detalle->>'jobs_last_7_days')::INTEGER
-						,(v_Detalle->>'jobs_last_30_days')::INTEGER
-						,(v_Detalle->>'jobs_last_180_days')::INTEGER
-						,(v_Detalle->>'first_date_found')::DATE
-						,(v_Detalle->>'last_date_found')::DATE
-						,(v_Detalle->>'rank_within_category')::INTEGER
-						,(v_Detalle->>'relative_occurrence_within_category')::NUMERIC
-						,(v_Detalle->>'theirstack_score')::NUMERIC
-						,p_Usuario
-						,p_Usuario
-					)
-					ON CONFLICT ("IdConsultaEmpresa", "IdPalabraClave") DO UPDATE SET
-						"EsTecnologiaEncontrada" = CEPC."EsTecnologiaEncontrada" OR EXCLUDED."EsTecnologiaEncontrada"
-						,"EsPalabraClaveEncontrada" = CEPC."EsPalabraClaveEncontrada" OR EXCLUDED."EsPalabraClaveEncontrada"
-						,"IdConfianzaNivel" = COALESCE(EXCLUDED."IdConfianzaNivel", CEPC."IdConfianzaNivel")
-						,"OfertaCantidad" = COALESCE(EXCLUDED."OfertaCantidad", CEPC."OfertaCantidad")
-						,"Oferta7DiaCantidad" = COALESCE(EXCLUDED."Oferta7DiaCantidad", CEPC."Oferta7DiaCantidad")
-						,"Oferta30DiaCantidad" = COALESCE(EXCLUDED."Oferta30DiaCantidad", CEPC."Oferta30DiaCantidad")
-						,"Oferta180DiaCantidad" = COALESCE(EXCLUDED."Oferta180DiaCantidad", CEPC."Oferta180DiaCantidad")
-						,"PrimeraDeteccionFecha" = COALESCE(EXCLUDED."PrimeraDeteccionFecha", CEPC."PrimeraDeteccionFecha")
-						,"UltimaDeteccionFecha" = COALESCE(EXCLUDED."UltimaDeteccionFecha", CEPC."UltimaDeteccionFecha")
-						,"CategoriaRanking" = COALESCE(EXCLUDED."CategoriaRanking", CEPC."CategoriaRanking")
-						,"CategoriaOcurrenciaRelativa" = COALESCE(EXCLUDED."CategoriaOcurrenciaRelativa", CEPC."CategoriaOcurrenciaRelativa")
-						,"PuntajeTheirStack" = COALESCE(EXCLUDED."PuntajeTheirStack", CEPC."PuntajeTheirStack");
-				END LOOP;
-
-				/** Ultimas ofertas relevantes de la empresa (jobs_found) */
-				IF JSONB_TYPEOF(v_Elemento->'jobs_found') = 'array' THEN
-					FOR v_Detalle, v_PosicionDetalle IN
-						SELECT EL.Valor, EL.Posicion FROM JSONB_ARRAY_ELEMENTS(v_Elemento->'jobs_found') WITH ORDINALITY AS EL(Valor, Posicion)
+					/** Tecnologias (technologies_found) y palabras clave (keywords_found) con sus metricas */
+					FOR v_Detalle, v_EsTecnologia IN
+						SELECT EL.Valor, TRUE FROM JSONB_ARRAY_ELEMENTS(CASE WHEN JSONB_TYPEOF(v_Elemento->'technologies_found') = 'array' THEN v_Elemento->'technologies_found' ELSE '[]'::JSONB END) AS EL(Valor)
+						UNION ALL
+						SELECT EL.Valor, FALSE FROM JSONB_ARRAY_ELEMENTS(CASE WHEN JSONB_TYPEOF(v_Elemento->'keywords_found') = 'array' THEN v_Elemento->'keywords_found' ELSE '[]'::JSONB END) AS EL(Valor)
 					LOOP
-						v_IdOferta := scr."F_OfertaAsegurar"(v_Detalle, v_IdEmpresa, p_Usuario);
-						CONTINUE WHEN v_IdOferta IS NULL;
-						INSERT INTO scr."T_ConsultaEmpresaOferta" ("IdConsultaEmpresa", "IdOferta", "Posicion", "UsuarioCreacion", "UsuarioModificacion")
-						VALUES (v_IdConsultaEmpresa, v_IdOferta, v_PosicionDetalle, p_Usuario, p_Usuario)
-						ON CONFLICT ("IdConsultaEmpresa", "IdOferta") DO NOTHING;
+						v_IdPalabraClave := scr."F_PalabraClaveDesdeObjetoAsegurar"(v_Detalle->'technology', p_Usuario);
+						CONTINUE WHEN v_IdPalabraClave IS NULL;
+						SELECT CN."Id" INTO v_IdConfianzaNivel FROM scr."T_ConfianzaNivel" CN WHERE CN."Codigo" = v_Detalle->>'confidence';
+
+						INSERT INTO scr."T_ConsultaEmpresaPalabraClave" AS CEPC (
+							"IdConsultaEmpresa"
+							,"IdPalabraClave"
+							,"EsTecnologiaEncontrada"
+							,"EsPalabraClaveEncontrada"
+							,"IdConfianzaNivel"
+							,"OfertaCantidad"
+							,"Oferta7DiaCantidad"
+							,"Oferta30DiaCantidad"
+							,"Oferta180DiaCantidad"
+							,"PrimeraDeteccionFecha"
+							,"UltimaDeteccionFecha"
+							,"CategoriaRanking"
+							,"CategoriaOcurrenciaRelativa"
+							,"PuntajeTheirStack"
+							,"UsuarioCreacion"
+							,"UsuarioModificacion"
+						)
+						VALUES (
+							v_IdConsultaEmpresa
+							,v_IdPalabraClave
+							,v_EsTecnologia
+							,NOT v_EsTecnologia
+							,v_IdConfianzaNivel
+							,(v_Detalle->>'jobs')::INTEGER
+							,(v_Detalle->>'jobs_last_7_days')::INTEGER
+							,(v_Detalle->>'jobs_last_30_days')::INTEGER
+							,(v_Detalle->>'jobs_last_180_days')::INTEGER
+							,(v_Detalle->>'first_date_found')::DATE
+							,(v_Detalle->>'last_date_found')::DATE
+							,(v_Detalle->>'rank_within_category')::INTEGER
+							,(v_Detalle->>'relative_occurrence_within_category')::NUMERIC
+							,(v_Detalle->>'theirstack_score')::NUMERIC
+							,p_Usuario
+							,p_Usuario
+						)
+						ON CONFLICT ("IdConsultaEmpresa", "IdPalabraClave") DO UPDATE SET
+							"EsTecnologiaEncontrada" = CEPC."EsTecnologiaEncontrada" OR EXCLUDED."EsTecnologiaEncontrada"
+							,"EsPalabraClaveEncontrada" = CEPC."EsPalabraClaveEncontrada" OR EXCLUDED."EsPalabraClaveEncontrada"
+							,"IdConfianzaNivel" = COALESCE(EXCLUDED."IdConfianzaNivel", CEPC."IdConfianzaNivel")
+							,"OfertaCantidad" = COALESCE(EXCLUDED."OfertaCantidad", CEPC."OfertaCantidad")
+							,"Oferta7DiaCantidad" = COALESCE(EXCLUDED."Oferta7DiaCantidad", CEPC."Oferta7DiaCantidad")
+							,"Oferta30DiaCantidad" = COALESCE(EXCLUDED."Oferta30DiaCantidad", CEPC."Oferta30DiaCantidad")
+							,"Oferta180DiaCantidad" = COALESCE(EXCLUDED."Oferta180DiaCantidad", CEPC."Oferta180DiaCantidad")
+							,"PrimeraDeteccionFecha" = COALESCE(EXCLUDED."PrimeraDeteccionFecha", CEPC."PrimeraDeteccionFecha")
+							,"UltimaDeteccionFecha" = COALESCE(EXCLUDED."UltimaDeteccionFecha", CEPC."UltimaDeteccionFecha")
+							,"CategoriaRanking" = COALESCE(EXCLUDED."CategoriaRanking", CEPC."CategoriaRanking")
+							,"CategoriaOcurrenciaRelativa" = COALESCE(EXCLUDED."CategoriaOcurrenciaRelativa", CEPC."CategoriaOcurrenciaRelativa")
+							,"PuntajeTheirStack" = COALESCE(EXCLUDED."PuntajeTheirStack", CEPC."PuntajeTheirStack");
 					END LOOP;
+
+					/** Ultimas ofertas relevantes de la empresa (jobs_found) */
+					IF JSONB_TYPEOF(v_Elemento->'jobs_found') = 'array' THEN
+						FOR v_Detalle, v_PosicionDetalle IN
+							SELECT EL.Valor, EL.Posicion FROM JSONB_ARRAY_ELEMENTS(v_Elemento->'jobs_found') WITH ORDINALITY AS EL(Valor, Posicion)
+						LOOP
+							v_IdOferta := scr."F_OfertaAsegurar"(v_Detalle, v_IdEmpresa, p_Usuario);
+							CONTINUE WHEN v_IdOferta IS NULL;
+							INSERT INTO scr."T_ConsultaEmpresaOferta" ("IdConsultaEmpresa", "IdOferta", "Posicion", "UsuarioCreacion", "UsuarioModificacion")
+							VALUES (v_IdConsultaEmpresa, v_IdOferta, v_PosicionDetalle, p_Usuario, p_Usuario)
+							ON CONFLICT ("IdConsultaEmpresa", "IdOferta") DO NOTHING;
+						END LOOP;
+					END IF;
 				END IF;
-			END IF;
-		END LOOP;
+			END LOOP;
+		END IF;
 
 		UPDATE scr."T_Consulta" SET
 			"EsProcesada" = TRUE

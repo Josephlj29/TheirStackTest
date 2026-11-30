@@ -32,7 +32,7 @@ Las claves **nunca llegan al navegador**: el servidor de Vite actúa como proxy 
 
 Por ahora el módulo se prueba **con datos simulados**: al ejecutar una operación no se llama al proveedor ni se gastan créditos, y la respuesta es la que la **documentación del propio proveedor** muestra para esa situación. Así quien prueba aprende qué datos devolvería cada operación sin necesitar claves.
 
-- **Tres modos por proveedor**: en el riel, debajo del selector de proveedor, el control «Datos: Ejemplos | Sintéticos | Reales». **Ejemplos** son las respuestas documentadas por el proveedor (con su selector de escenario); **Sintéticos** son registros inventados que siguen tus filtros (ver abajo); **Reales** consultan el servicio y gastan créditos. Cada proveedor guarda su elección en el navegador (`integra-scraping-test:datos:<proveedor>`; el valor `simulated` de la versión anterior se lee como Ejemplos) y **todos arrancan en Ejemplos**. «Reales» solo se puede elegir cuando el servidor tiene la clave de ese proveedor (`/__key-status`); si no, el botón queda deshabilitado con la nota ««Reales» estará disponible cuando el administrador habilite <proveedor>». Con la clave configurada, «Reales» consulta el servicio, mide el costo, lee el saldo y (TheirStack) guarda en la base de pruebas.
+- **Tres modos por proveedor**: en el riel, debajo del selector de proveedor, el control «Datos: Ejemplos | Sintéticos | Reales». **Ejemplos** son las respuestas documentadas por el proveedor (con su selector de escenario); **Sintéticos** son registros inventados que siguen tus filtros (ver abajo); **Reales** consultan el servicio y gastan créditos. Cada proveedor guarda su elección en el navegador (`integra-scraping-test:datos:<proveedor>`; el valor `simulated` de la versión anterior se lee como Ejemplos) y **todos arrancan en Ejemplos**. «Reales» solo se puede elegir cuando el servidor tiene la clave de ese proveedor (`/__key-status`); si no, el botón queda deshabilitado con la nota ««Reales» estará disponible cuando el administrador habilite <proveedor>». Con la clave configurada, «Reales» consulta el servicio, mide el costo, lee el saldo y guarda en la base de pruebas (TheirStack, y los perfiles de EnrichLayer y Crustdata).
 - **Escenario de respuesta**: junto al botón de ejecutar hay un selector con las situaciones que documenta el proveedor para esa operación: primero los éxitos, luego «Sin resultados» y después los errores por código. Por defecto queda el primer éxito. Debajo se indica la fuente del escenario.
 - **Qué cambia mientras simulas**: el botón de ejecutar siempre está habilitado; el medidor dice «Simulado: no consume créditos» y lo que costaría una consulta real; el saldo, el total de créditos de la sesión y el guardado en la base de pruebas no se tocan; no sale ninguna llamada a los datos del proveedor (solo se lee su OpenAPI para armar los escenarios). El resultado pasa por las mismas vistas de siempre (tabla, gráficos, clasificación, JSON crudo, errores con «Ver detalle técnico») con la marca «Respuesta simulada», y la nota «Fuente» dice de dónde sale: «<fuente> · escenario «<nombre>»». «Ver solicitud» sigue mostrando la solicitud que se enviaría en modo real, marcada como no enviada.
 - **Los filtros no cambian un ejemplo de la documentación**: sirven para validar la solicitud que se armaría, pero el resultado muestra la forma y el tipo de datos del escenario. Para ver datos que sí siguen los filtros, usa **Sintéticos**. Los resultados llevan la marca «Ejemplo de la documentación» o «Datos sintéticos».
@@ -99,7 +99,7 @@ Un proveedor de catálogo no necesita código de interfaz propio: las operacione
 - Costo: cada operación indica sus créditos («por consulta exitosa» o «por resultado»). EnrichLayer no informa el costo por respuesta, así que el costo real se calcula como la **diferencia del saldo** (`GET /api/v2/credit-balance`, gratuito) antes y después de cada consulta. Si el saldo no se puede leer, se muestra el costo estimado.
 - Límites: las cuentas de prueba permiten 2 solicitudes por minuto; cada consulta hace además una lectura de saldo, así que conviene espaciarlas. El tiempo de espera es de 90 s.
 - Las operaciones de Contacto devuelven datos personales: usarlas solo con fines autorizados y conforme a la Ley N.° 29733 de Protección de Datos Personales del Perú.
-- **Por ahora los resultados de EnrichLayer no se guardan en la base de pruebas** (el guardado `/__guardar` y el esquema `scr` son solo de TheirStack).
+- Guardado: en «Reales» solo se guardan los perfiles de personas (`/api/v2/profile`, y `/api/v2/profile/resolve` con `enrich_profile=enrich`) y de empresas (`/api/v2/company`, y `/api/v2/company/resolve` con `enrich_profile=enrich`), con los tipos `enrichlayer.persona` y `enrichlayer.empresa`. Antes de guardar se reemplazan por `[omitido]` los emails y teléfonos personales (de la respuesta y de la solicitud). Ninguna otra consulta se guarda.
 
 ### Crustdata
 
@@ -111,7 +111,7 @@ Un proveedor de catálogo no necesita código de interfaz propio: las operacione
 - Límites: en cuentas de autoservicio, 5 solicitudes por minuto por endpoint al inicio (15 tras US$ 5 de gasto acumulado, 30 tras US$ 95); las sugerencias de filtros permiten 300 por minuto. El tiempo de espera es de 90 s.
 - Errores: un 402 significa que no quedan créditos y un 403 que el plan o la clave no incluyen esa consulta o alguno de los datos pedidos (por ejemplo, `/person/contact/enrich` es solo del plan empresarial); ninguno se cobra.
 - Las operaciones de Contacto devuelven datos personales: usarlas solo con fines autorizados y conforme a la Ley N.° 29733 de Protección de Datos Personales del Perú.
-- **Por ahora los resultados de Crustdata no se guardan en la base de pruebas** (el guardado `/__guardar` y el esquema `scr` son solo de TheirStack).
+- Guardado: en «Reales» solo se guardan `/person/enrich` (`crustdata.persona`) y `/company/enrich` (`crustdata.empresa`), también sin emails ni teléfonos personales. Ninguna otra consulta se guarda.
 
 ## Cómo se usa
 
@@ -126,7 +126,7 @@ Un proveedor de catálogo no necesita código de interfaz propio: las operacione
 
 ## Base de pruebas (Supabase)
 
-Cada búsqueda real (no las respuestas simuladas) se guarda sola en una base de pruebas, desde el servidor de Vite; la clave secreta nunca llega al navegador. Sin esta configuración la app funciona igual, solo que no guarda.
+Cada búsqueda real de TheirStack y cada enriquecimiento de perfil real de EnrichLayer y Crustdata (no las respuestas de ejemplo ni las sintéticas) se guarda sola en una base de pruebas, desde el servidor de Vite; la clave secreta nunca llega al navegador. Sin esta configuración la app funciona igual, solo que no guarda.
 
 1. Ejecutar `db/supabase_scr_TheirStack_Create.sql` en el SQL Editor de Supabase (o con el MCP de Supabase).
 2. En Project Settings > Data API > Exposed schemas, agregar `scr`.
@@ -134,11 +134,15 @@ Cada búsqueda real (no las respuestas simuladas) se guarda sola en una base de 
 
 Funciona en dos capas: `scr."SP_ConsultaRegistrar"` guarda la solicitud y la respuesta cruda en `T_Consulta` (JSON completo) y `scr."SP_ConsultaProcesar"` la normaliza en tablas de ofertas, empresas y sus relaciones. El servidor llama a ambas, en ese orden, por PostgREST (`POST /__guardar`). `SP_ConsultaProcesar(Id, Usuario)` puede reprocesar cualquier consulta ya guardada sin gastar créditos de TheirStack. El script se regenera con `db/generador`: `node generate.mjs functions.sql ../supabase_scr_TheirStack_Create.sql`.
 
+**Qué se guarda de EnrichLayer y Crustdata**: solo perfiles (tipos `enrichlayer.persona`, `enrichlayer.empresa`, `crustdata.persona`, `crustdata.empresa`; se declara en `persistence` de cada proveedor). `src/lib/redact.ts` reemplaza por `[omitido]` los emails y teléfonos personales de la respuesta y de la solicitud antes de enviarlos a `/__guardar`; el servidor lo repite como segunda barrera. A la solicitud guardada se le agrega la clave `_operacion` (ruta de la operación) para saber qué operación produjo cada perfil.
+
+**Historial**: en «Ejemplos» y «Reales» (no en «Sintéticos»), al abrir un modo o preset sin resultado en pantalla se carga el último resultado guardado de ese tipo, marcado «Histórico» y sin gastar créditos; el control «Historial» permite elegir otro y, en TheirStack, «Ver todos los presets». En EnrichLayer y Crustdata solo las seis operaciones que se guardan tienen historial. El servidor lo lee con `GET /__historial?tipo=&preset=&dias=&limite=` (lista, de más reciente a más antigua, hasta 20; `SP_ConsultaListar`) y `GET /__historial/:id` (detalle completo; `SP_ConsultaObtener`). Sin base de pruebas configurada responde 503 y el control lo explica.
+
 ## Estructura
 
 | Ruta | Contenido |
 |------|-----------|
-| `vite.config.ts` | Proxies hacia cada proveedor, `/__key-status` y endpoint `/__guardar` que guarda cada búsqueda de TheirStack en la base de pruebas |
+| `vite.config.ts` | Proxies hacia cada proveedor, `/__key-status` y endpoint `/__guardar` que guarda cada búsqueda de TheirStack y cada perfil enriquecido, y `/__historial` que los lee de vuelta |
 | `src/providers/` | Definición de cada proveedor y su registro |
 | `src/workspaces/` | Espacio de trabajo de TheirStack y espacio genérico de catálogo |
 | `src/api/catalog.ts` | Cliente genérico de los proveedores de catálogo (llamada, saldo, mensajes de error) |
@@ -147,6 +151,8 @@ Funciona en dos capas: `scr."SP_ConsultaRegistrar"` guarda la solicitud y la res
 | `src/lib/catalogRequest.ts` | Valida el formulario de una operación y arma la solicitud exacta |
 | `src/components/GenericResult.tsx` | Clasificación genérica de cualquier respuesta JSON |
 | `src/components/SaveStatus.tsx` | Estado del guardado en la base de pruebas (guardando, guardado, error) |
+| `src/components/HistoryBar.tsx`, `src/lib/useHistory.ts`, `src/api/history.ts` | Control «Historial» y lectura de las consultas guardadas |
+| `src/lib/redact.ts` | Quita emails y teléfonos personales antes de guardar |
 | `db/` | Script SQL del esquema `scr` y su generador (`db/generador`) |
 | `src/api/theirstack.ts` | Cliente HTTP de TheirStack, tipos de respuesta, estado de las claves y mensajes de error |
 | `src/lib/options.ts` | Valores predefinidos de cada combo |

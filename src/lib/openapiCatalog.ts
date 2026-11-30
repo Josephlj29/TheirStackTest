@@ -501,6 +501,8 @@ export function parseCatalog(spec: Schema, provider: CatalogProviderConfig): Cat
       const op: Schema | undefined = item[method];
       if (!op) continue;
       const summary = String(item.summary ?? op.summary ?? path);
+      // Operations the provider marks as deprecated are left out of the catalog entirely.
+      if (/DEPRECATED/.test(summary) || op.deprecated === true) continue;
       const description = String(op.description ?? '').trim();
       let cost = parseCost(description);
       const { params, body } = operationParams(spec, item, op);

@@ -26,10 +26,6 @@ const GROUPS: OperationGroup[] = [
       '/api/v2/company/employees/',
       '/api/v2/company/employees/count',
       '/api/v2/company/employee/search/',
-      '/api/v2/customers',
-      '/api/v2/customers/count/',
-      '/api/v2/followers',
-      '/api/v2/followers/count',
     ],
   },
   {
@@ -52,7 +48,7 @@ const GROUPS: OperationGroup[] = [
   },
   { id: 'empleo', label: 'Ofertas de empleo', paths: ['/api/v2/job', '/api/v2/company/job', '/api/v2/company/job/count'] },
   { id: 'busquedas', label: 'Búsquedas', paths: ['/api/v2/search/company', '/api/v2/search/person'] },
-  { id: 'instituciones', label: 'Instituciones educativas', paths: ['/api/v2/school', '/api/v2/school/students/'] },
+  { id: 'instituciones', label: 'Instituciones educativas', paths: ['/api/v2/school'] },
   { id: 'cuenta', label: 'Cuenta', paths: ['/api/v2/credit-balance'] },
 ];
 
@@ -64,10 +60,6 @@ const LABELS: Record<string, string> = {
   '/api/v2/company/employees/': 'Listar empleados de una empresa',
   '/api/v2/company/employees/count': 'Contar empleados',
   '/api/v2/company/employee/search/': 'Buscar empleados por cargo',
-  '/api/v2/customers': 'Clientes probables de una empresa',
-  '/api/v2/customers/count/': 'Contar clientes probables',
-  '/api/v2/followers': 'Seguidores de una empresa',
-  '/api/v2/followers/count': 'Contar seguidores',
   '/api/v2/profile': 'Perfil de persona',
   '/api/v2/profile/resolve': 'Buscar persona por nombre y empresa',
   '/api/v2/person/profile-picture': 'Foto de perfil de una persona',
@@ -84,7 +76,6 @@ const LABELS: Record<string, string> = {
   '/api/v2/search/company': 'Buscar empresas',
   '/api/v2/search/person': 'Buscar personas',
   '/api/v2/school': 'Perfil de institución educativa',
-  '/api/v2/school/students/': 'Listar estudiantes de una institución',
   '/api/v2/credit-balance': 'Saldo de créditos',
 };
 
@@ -100,6 +91,13 @@ export const enrichlayer: ProviderDefinition = {
   groups: GROUPS,
   operationLabels: LABELS,
   balance: { path: '/api/v2/credit-balance', field: 'credit_balance' },
+  // Only profile enrichment is saved. The resolve operations return a profile only with enrich_profile=enrich.
+  persistence: {
+    '/api/v2/profile': { type: 'enrichlayer.persona' },
+    '/api/v2/profile/resolve': { type: 'enrichlayer.persona', when: (p) => p.enrich_profile === 'enrich' },
+    '/api/v2/company': { type: 'enrichlayer.empresa' },
+    '/api/v2/company/resolve': { type: 'enrichlayer.empresa', when: (p) => p.enrich_profile === 'enrich' },
+  },
   methodNote: {
     paragraphs: [
       'EnrichLayer enriquece datos de empresas, personas, ofertas de empleo e instituciones educativas a partir de perfiles de una red profesional. Este módulo consulta su servicio de datos; no rastrea sitios directamente.',
@@ -115,7 +113,10 @@ export const enrichlayer: ProviderDefinition = {
         text: 'los emails y teléfonos personales solo deben usarse con fines autorizados y conforme a la Ley N.° 29733 de Protección de Datos Personales del Perú.',
       },
       { label: 'Reproducibilidad:', text: 'cada resultado tiene su nota «Fuente» con la solicitud exacta y el JSON crudo.' },
-      { label: 'Guardado:', text: 'por ahora los resultados de EnrichLayer no se guardan en la base de pruebas.' },
+      {
+        label: 'Guardado:',
+        text: 'solo se guardan en la base de pruebas los perfiles de personas y empresas que consultas en «Reales», sin emails ni teléfonos personales. Las demás consultas no se guardan.',
+      },
     ],
   },
 };

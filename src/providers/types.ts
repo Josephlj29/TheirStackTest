@@ -19,6 +19,19 @@ export interface OperationGroup {
   personalData?: boolean;
 }
 
+/** Kinds of consulta the test database stores: TheirStack searches and profile enrichment of the catalog providers. */
+export type ConsultaTipo = 'jobs' | 'companies' | 'enrichlayer.persona' | 'enrichlayer.empresa' | 'crustdata.persona' | 'crustdata.empresa';
+
+/** Catalog consulta types (the ones saved from a catalog operation). */
+export type CatalogConsultaTipo = Exclude<ConsultaTipo, 'jobs' | 'companies'>;
+
+/** Says that a live (Reales) answer of an operation is saved in the test database. */
+export interface PersistenceRule {
+  type: CatalogConsultaTipo;
+  /** Extra condition on the parameters actually sent; the answer is saved only when it returns true. */
+  when?: (params: Record<string, unknown>) => boolean;
+}
+
 export interface MethodNoteContent {
   paragraphs: string[];
   /** Bulleted facts shown after the paragraphs, each with a bold label. */
@@ -56,6 +69,8 @@ export interface ProviderDefinition {
   exampleLabels?: Record<string, string>;
   /** Free endpoint that reports the credit balance; `field` may be a dotted path such as `account.credits`. */
   balance?: { path: string; field: string };
+  /** Operations whose live answer is saved, by OpenAPI path. Every other operation is not saved. */
+  persistence?: Record<string, PersistenceRule>;
   /** Response header that carries the exact credits of each call; when absent the cost is the balance difference. */
   costHeader?: string;
 }
