@@ -1,10 +1,11 @@
+import { simulationMarker } from '../lib/dataMode';
 import type { Mode } from '../lib/filters';
 import { CREDITS_PER_RECORD, formatUsd, usdPerCredit, type PricingPlan } from '../lib/pricing';
 import type { SourceRecord } from './SourceSheet';
 
 /** One-line cost of the search on screen: real charge when known, otherwise an estimate. */
 export function CostStatus({ mode, source, plan }: { mode: Mode; source: SourceRecord; plan: PricingPlan }) {
-  if (source.simulated) return <p className="cost-status">Respuesta simulada: no consume créditos.</p>;
+  if (source.simulated) return <p className="cost-status">{simulationMarker(source.synthetic)}: no consume créditos.</p>;
 
   const rows = source.rows ?? 0;
   const charged = source.creditsCharged ?? null;

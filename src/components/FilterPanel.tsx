@@ -21,10 +21,12 @@ import {
   type Option,
 } from '../lib/options';
 import { CREDITS_PER_RECORD, PRICING_PLANS, estimateCredits, formatUsd, usdPerCredit, type PricingPlan } from '../lib/pricing';
+import { simulationMarker, type DataMode } from '../lib/dataMode';
 import type { MockScenario } from '../lib/mock/scenarios';
 import { MultiCombo, SingleCombo } from './Combo';
 import { Close, Code, Columns, Info, ListTable, Play, Reset, Sliders } from './Icons';
 import { ScenarioPicker } from './ScenarioPicker';
+import { SyntheticLine } from './SyntheticLine';
 
 interface Props {
   mode: Mode;
@@ -47,11 +49,15 @@ interface Props {
   fieldCount: number | null;
   /** True when live search is not available (no key on the server). */
   liveDisabled: boolean;
-  /** Simulated mode: the run answers with a documented scenario, needs no key and uses no credits. */
-  simulated: boolean;
+  /** Where the run's answer comes from: a documented example, invented records or the service. Only `real` needs a key and spends credits. */
+  dataMode: DataMode;
   scenarios: MockScenario[];
   scenarioId: string;
   onScenario: (id: string) => void;
+  /** Synthetic mode: how many records the next run invents, whether it can run yet, and the "Regenerar" action. */
+  syntheticCount: number;
+  syntheticReady: boolean;
+  onRegenerate: () => void;
 }
 
 type MultiKey = 'countries' | 'roles' | 'skills' | 'seniority' | 'workplace' | 'employment' | 'funding' | 'platforms';
@@ -96,11 +102,15 @@ export function FilterPanel({
   onShowFields,
   fieldCount,
   liveDisabled,
-  simulated,
+  dataMode,
   scenarios,
   scenarioId,
   onScenario,
+  syntheticCount,
+  syntheticReady,
+  onRegenerate,
 }: Props) {
+  const simulated = dataMode !== 'real';
   const [showMore, setShowMore] = useState(false);
   const domainsId = useId();
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => onChange({ ...f, [key]: value });
@@ -309,12 +319,13 @@ export function FilterPanel({
         )}
         <span style={{ flex: 1 }} />
         <div className="run">
-          {simulated && <ScenarioPicker scenarios={scenarios} value={scenarioId} onChange={onScenario} />}
+          {dataMode === 'examples' && <ScenarioPicker scenarios={scenarios} value={scenarioId} onChange={onScenario} />}
+          {dataMode === 'synthetic' && <SyntheticLine count={syntheticCount} disabled={!syntheticReady || loading} onRegenerate={onRegenerate} />}
           <div className="meter-col">
             <div className={`meter${over ? ' over' : ''}`} id="live-off-note" aria-live="polite">
               {simulated ? (
                 <>
-                  <strong>Simulado:</strong> no consume créditos. Una búsqueda real usaría hasta <strong>{cost.toLocaleString('es-PE')} créditos</strong> ({perRecord} por {unit})
+                  <strong>{simulationMarker(dataMode === 'synthetic')}:</strong> no consume créditos. Una búsqueda real usaría hasta <strong>{cost.toLocaleString('es-PE')} créditos</strong> ({perRecord} por {unit})
                   {money ? <> · ≈ {money}</> : null}
                 </>
               ) : liveDisabled ? (
@@ -345,7 +356,7 @@ export function FilterPanel({
             type="button"
             className="primary"
             onClick={onRun}
-            disabled={loading || (simulated ? scenarios.length === 0 : over || liveDisabled)}
+            disabled={loading || (dataMode === 'examples' ? scenarios.length === 0 : dataMode === 'synthetic' ? !syntheticReady : over || liveDisabled)}
             aria-describedby={!simulated && liveDisabled ? 'live-off-note' : undefined}
             title={!simulated && liveDisabled ? 'La búsqueda en vivo aún no está habilitada' : undefined}
           >

@@ -10,11 +10,8 @@ function loadProviderSpec(provider: ProviderDefinition): Promise<Schema> {
   return provider.workspace === 'theirstack' ? loadTheirStackSpec() : loadSpec(provider);
 }
 
-/**
- * Scenarios of one operation, read from the provider's OpenAPI document. While the document loads
- * (or if it cannot be loaded) only the scenarios that do not depend on it are listed.
- */
-export function useScenarios(provider: ProviderDefinition, target: ScenarioTarget | null, enabled: boolean): MockScenario[] {
+/** The provider's OpenAPI document once it has loaded; null while loading or if it cannot be loaded. Only fetched when `enabled`. */
+export function useProviderSpec(provider: ProviderDefinition, enabled: boolean): Schema | null {
   const [spec, setSpec] = useState<Schema | null>(null);
 
   useEffect(() => {
@@ -28,6 +25,15 @@ export function useScenarios(provider: ProviderDefinition, target: ScenarioTarge
     };
   }, [provider, enabled]);
 
+  return spec;
+}
+
+/**
+ * Scenarios of one operation, read from the provider's OpenAPI document. While the document loads
+ * (or if it cannot be loaded) only the scenarios that do not depend on it are listed.
+ */
+export function useScenarios(provider: ProviderDefinition, target: ScenarioTarget | null, enabled: boolean): MockScenario[] {
+  const spec = useProviderSpec(provider, enabled);
   const key = target ? (target.kind === 'theirstack' ? `ts:${target.mode}` : `${target.method} ${target.path}`) : '';
   // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => (enabled && target ? listScenarios(provider, spec, target) : []), [provider, spec, key, enabled]);

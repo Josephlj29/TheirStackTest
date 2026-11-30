@@ -13,8 +13,11 @@ import {
 } from '../api/theirstack';
 import { companyDistributions, jobDistributions } from '../lib/classify';
 import { DEFAULT_FILTERS, ENDPOINT, PRESETS, applyPreset, toRequestBody, type Filters, type Mode } from '../lib/filters';
-import { defaultScenario } from '../lib/mock/scenarios';
-import { useScenarios } from '../lib/mock/useScenarios';
+import { readSkipConfirm, simulationMarker, writeSkipConfirm, type DataMode } from '../lib/dataMode';
+import { defaultScenario, type ScenarioTarget } from '../lib/mock/scenarios';
+import { generateSynthetic, planSynthetic, syntheticScenario, syntheticSeed } from '../lib/mock/synthetic';
+import { useProviderSpec, useScenarios } from '../lib/mock/useScenarios';
+import { PROBE_IDLE, PROBE_NETWORK_ERROR, type ProbeState } from '../lib/probe';
 import { downloadCsv, readSelection, writeSelection } from '../lib/fields';
 import { BarFigure, Fuente } from '../components/Figures';
 import { DetailSheet, type DetailItem } from '../components/DetailSheet';
@@ -28,8 +31,9 @@ import { TheirStackRailBody } from '../components/Rail';
 import { CompaniesTable, JobsTable, MagnitudeKey } from '../components/ResultsTable';
 import { SourceSheet, type SourceRecord } from '../components/SourceSheet';
 import { SaveStatus, type SaveState } from '../components/SaveStatus';
+import { ConfirmRealDialog } from '../components/ConfirmRealDialog';
 import { CostStatus } from '../components/CostStatus';
-import { CREDITS_PER_RECORD, estimateCredits } from '../lib/pricing';
+import { CREDITS_PER_RECORD, estimateCredits, formatUsd, usdPerCredit } from '../lib/pricing';
 import { usePlan } from '../lib/usePlan';
 import type { ProviderDefinition } from '../providers/types';
 
@@ -45,8 +49,8 @@ interface ErrorState {
   message: string;
   status?: number;
   body?: unknown;
-  /** The error comes from a simulated scenario, not from the service. */
-  simulated?: boolean;
+  /** Stamp shown when the error comes from an example or a synthetic answer, not from the service. */
+  marker?: string;
 }
 
 /** Manual API parameters (typed in the params sheet) win over what the combos produce. */
@@ -68,12 +72,14 @@ interface Props {
   railSlot: HTMLElement | null;
   /** Whether the server holds the provider's credentials; null while unknown. */
   configured: boolean | null;
-  /** Simulated mode: runs answer with a documented scenario and touch neither the service, the balance nor the test database. */
-  simulated: boolean;
+  /** `examples` and `synthetic` answer without calling the service: they touch neither the balance nor the test database. */
+  dataMode: DataMode;
   storageOk: boolean;
 }
 
-export function TheirStackWorkspace({ provider, active, railSlot, configured: keyOk, simulated, storageOk }: Props) {
+export function TheirStackWorkspace({ provider, active, railSlot, configured: keyOk, dataMode, storageOk }: Props) {
+  const simulated = dataMode !== 'real';
+  const synthetic = dataMode === 'synthetic';
   const [mode, setMode] = useState<Mode>('jobs');
   const [presetCode, setPresetCode] = useState<Record<Mode, string | null>>({ ...FIRST_PRESET });
   const [filters, setFilters] = useState<Record<Mode, Filters>>({
@@ -98,6 +104,11 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
   const [fieldsOpen, setFieldsOpen] = useState(false);
   const [selectedFields, setSelectedFields] = useState<Record<Mode, string[]>>(readSelection);
   const [scenarioIds, setScenarioIds] = useState<Record<Mode, string | null>>({ jobs: null, companies: null });
+  /** How many times each mode asked for "Regenerar": it changes the seed of the synthetic sample. */
+  const [seedBumps, setSeedBumps] = useState<Record<Mode, number>>({ jobs: 0, companies: 0 });
+  /** Page of a real run waiting for the tester to confirm that it spends credits. */
+  const [confirmPage, setConfirmPage] = useState<number | null>(null);
+  const [probe, setProbe] = useState<ProbeState>(PROBE_IDLE);
 
   const f = filters[mode];
   const preset = PRESETS.find((p) => p.code === presetCode[mode]) ?? null;
@@ -109,7 +120,8 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
 
   useEffect(() => writeSelection(selectedFields), [selectedFields]);
 
-  const scenarios = useScenarios(provider, { kind: 'theirstack', mode }, simulated);
+  const scenarios = useScenarios(provider, { kind: 'theirstack', mode }, dataMode === 'examples');
+  const spec = useProviderSpec(provider, synthetic);
   const scenario = scenarios.find((s) => s.id === scenarioIds[mode]) ?? defaultScenario(scenarios);
 
   const refreshCredits = useCallback(async () => {
@@ -142,23 +154,33 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
   };
 
   const pendingRequest = useMemo<SourceRecord>(
-    () => ({ endpoint: ENDPOINT[mode], body: effectiveBody(mode, f, 0, modeOverrides), ...(simulated ? { simulated: true } : {}) }),
-    [mode, f, modeOverrides, simulated],
+    () => ({ endpoint: ENDPOINT[mode], body: effectiveBody(mode, f, 0, modeOverrides), ...(simulated ? { simulated: true, synthetic: synthetic || undefined } : {}) }),
+    [mode, f, modeOverrides, simulated, synthetic],
   );
+  const syntheticPlan = useMemo(() => planSynthetic(spec, { kind: 'theirstack', mode }, pendingRequest.body), [spec, mode, pendingRequest]);
 
-  const run = async (page = 0) => {
-    if (simulated && !scenario) return;
+  const run = async (page = 0, bump = seedBumps[mode]) => {
+    if (dataMode === 'examples' && !scenario) return;
+    if (synthetic && !spec) return;
     const body = effectiveBody(mode, f, page, modeOverrides);
     const endpoint = ENDPOINT[mode];
     const runMode = mode;
     const runPreset = presetCode[mode];
+    const target: ScenarioTarget = { kind: 'theirstack', mode };
+    // Synthetic: the sample is built from this exact request, so it follows the filters on screen.
+    const runScenario = synthetic
+      ? syntheticScenario(provider, generateSynthetic({ providerId: provider.id, spec, target, request: body, seed: syntheticSeed(provider.id, target, body, bump) }))
+      : scenario;
     setLoading(true);
     setError(null);
     try {
       const startedAt = new Date();
       const { data, ms, creditsCharged, creditsRemaining } =
-        simulated && scenario ? await searchMock<Job | Company>(scenario) : await search<Job | Company>(endpoint, body);
-      const simulation = simulated && scenario ? { simulated: true, scenario: { label: scenario.label, sourceLabel: scenario.sourceLabel } } : {};
+        simulated && runScenario ? await searchMock<Job | Company>(runScenario) : await search<Job | Company>(endpoint, body);
+      const simulation =
+        simulated && runScenario
+          ? { simulated: true, synthetic: synthetic || undefined, scenario: { label: runScenario.label, sourceLabel: runScenario.sourceLabel } }
+          : {};
       const rows = data.data ?? [];
       setResults((r) => {
         const prev = page > 0 ? r[mode] : null;
@@ -194,10 +216,37 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
         });
       }
     } catch (e) {
-      if (e instanceof ApiError) setError({ message: e.message, status: e.status, body: e.body, simulated: simulated || undefined });
+      if (e instanceof ApiError) setError({ message: e.message, status: e.status, body: e.body, marker: simulated ? simulationMarker(synthetic) : undefined });
       else setError({ message: 'No se pudo conectar con el servicio de datos. Intenta de nuevo o avisa al administrador del módulo.' });
     } finally {
       setLoading(false);
+    }
+  };
+
+  /** Real runs spend credits: ask first, unless the tester asked not to be asked again during this session. */
+  const requestRun = (page = 0) => {
+    if (!simulated && !readSkipConfirm(provider.id)) {
+      setConfirmPage(page);
+      return;
+    }
+    void run(page);
+  };
+
+  const regenerate = () => {
+    const next = seedBumps[mode] + 1;
+    setSeedBumps((all) => ({ ...all, [mode]: next }));
+    void run(0, next);
+  };
+
+  /** "Probar conexión": the credit balance is free, so this never spends credits. */
+  const probeConnection = async () => {
+    setProbe({ status: 'checking' });
+    try {
+      const { data } = await creditBalance();
+      setCredits(data);
+      setProbe({ status: 'ok', balance: data.credits_left });
+    } catch (e) {
+      setProbe({ status: 'error', message: e instanceof ApiError ? e.message : PROBE_NETWORK_ERROR });
     }
   };
 
@@ -229,14 +278,17 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
   };
 
   const shortFuente = (r: Result) =>
-    r.source.simulated && r.source.scenario
-      ? `${r.source.scenario.sourceLabel}, respuesta simulada`
-      : `TheirStack, POST ${r.source.endpoint}${preset ? ` (${preset.code})` : ''}`;
+    r.source.synthetic
+      ? 'Datos sintéticos generados según tus filtros'
+      : r.source.simulated && r.source.scenario
+        ? `${r.source.scenario.sourceLabel}, ejemplo de la documentación`
+        : `TheirStack, POST ${r.source.endpoint}${preset ? ` (${preset.code})` : ''}`;
 
   const fuenteText = (r: Result) => {
     const when = (r.source.at ?? new Date()).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
     const count = mode === 'jobs' ? r.jobs.length : r.companies.length;
     const code = preset ? `${preset.code} · ` : '';
+    if (r.source.synthetic && r.source.scenario) return r.source.scenario.sourceLabel;
     if (r.source.simulated && r.source.scenario) return `${r.source.scenario.sourceLabel} · escenario «${r.source.scenario.label}»`;
     return `${code}TheirStack, POST ${r.source.endpoint}, ${count} registros, ${when}`;
   };
@@ -244,6 +296,15 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
   const rows = result ? (mode === 'jobs' ? result.jobs.length : result.companies.length) : 0;
   const pageSize = typeof pendingRequest.body.limit === 'number' ? pendingRequest.body.limit : f.limit;
   const lastPageFull = result ? (result.source.rows ?? 0) >= pageSize : false;
+  const runCredits = estimateCredits(mode, pageSize);
+  const confirmSummary = {
+    providerName: provider.name,
+    operation: `Búsqueda de ${mode === 'jobs' ? 'ofertas' : 'empresas'}${preset ? ` · ${preset.code} ${preset.name}` : ' (búsqueda libre)'}`,
+    credits: runCredits,
+    creditsText: `${runCredits.toLocaleString('es-PE')} ${runCredits === 1 ? 'crédito' : 'créditos'}`,
+    usd: plan.usd > 0 ? formatUsd(runCredits * usdPerCredit(plan)) : null,
+    balanceText: credits ? `${credits.credits_left.toLocaleString('es-PE')} créditos` : null,
+  };
 
   return (
     <>
@@ -258,6 +319,9 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
             plan={plan}
             onMode={changeMode}
             onPreset={choosePreset}
+            dataMode={dataMode}
+            probe={probe}
+            onProbe={() => void probeConnection()}
           />,
           railSlot,
         )}
@@ -288,24 +352,27 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
           loading={loading}
           onChange={(next) => setFilters((all) => ({ ...all, [mode]: next }))}
           onReset={resetFilters}
-          onRun={() => run(0)}
+          onRun={() => requestRun(0)}
           overrideCount={Object.keys(modeOverrides).length}
           onShowRequest={() => setSource(pendingRequest)}
           onShowParams={() => setParamsOpen(true)}
           onShowFields={() => setFieldsOpen(true)}
           fieldCount={fieldsState.fields?.length ?? null}
           liveDisabled={keyOk === false}
-          simulated={simulated}
+          dataMode={dataMode}
           scenarios={scenarios}
           scenarioId={scenario?.id ?? ''}
           onScenario={(id) => setScenarioIds((all) => ({ ...all, [mode]: id }))}
+          syntheticCount={syntheticPlan.count}
+          syntheticReady={spec !== null}
+          onRegenerate={regenerate}
         />
 
         {error && (
           <section className="state error" role="alert">
             <h2>
               La búsqueda no se completó{error.status ? ` (error ${error.status})` : ''}
-              {error.simulated && <span className="sample-flag">Respuesta simulada</span>}
+              {error.marker && <span className="sample-flag">{error.marker}</span>}
             </h2>
             <p>{error.message}</p>
             {error.body !== undefined && error.body !== null && (
@@ -319,12 +386,20 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
 
         {!result && !error && (
           <section className="state">
-            {simulated ? (
+            {synthetic ? (
+              <>
+                <h2>Elige una pregunta y genera una muestra</h2>
+                <p>
+                  Los datos son sintéticos: se inventan siguiendo tus filtros (país, seniority, modalidad, antigüedad, salario…) para recorrer tablas, gráficos y fichas.
+                  No son datos reales ni gastan créditos.
+                </p>
+              </>
+            ) : simulated ? (
               <>
                 <h2>Elige una pregunta, un escenario y ejecuta la búsqueda</h2>
                 <p>
-                  Los datos son simulados: cada escenario muestra lo que la documentación dice que devuelve el servicio en esa situación (con resultados, sin
-                  resultados, sin créditos, filtros inválidos…). No gasta créditos.
+                  Los datos son ejemplos de la documentación: cada escenario muestra lo que la documentación dice que devuelve el servicio en esa situación (con
+                  resultados, sin resultados, sin créditos, filtros inválidos…). No gasta créditos.
                 </p>
               </>
             ) : (
@@ -339,7 +414,9 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
         {result && rows === 0 && !error && (
           <section className="state">
             <h2>Ningún registro coincide</h2>
-            {result.source.simulated ? (
+            {result.source.synthetic ? (
+              <p>La muestra sintética quedó vacía: sube la cantidad de resultados para que se genere algún registro.</p>
+            ) : result.source.simulated ? (
               <p>Así responde el servicio cuando la búsqueda no encuentra nada: la lista llega vacía y no se cobra.</p>
             ) : (
               <p>Prueba ampliar la antigüedad, quitar seniority o modalidad, o sumar países.</p>
@@ -365,12 +442,12 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                 <div>
                   <h2 id="cuadro-title">
                     <span className="num">Cuadro 4.</span> {mode === 'jobs' ? 'Ofertas encontradas' : 'Empresas encontradas'} ({rows})
-                    {result.source.simulated && <span className="sample-flag">Respuesta simulada</span>}
+                    {result.source.simulated && <span className="sample-flag">{simulationMarker(result.source.synthetic)}</span>}
                   </h2>
                   <p className="meta">
                     {result.total != null
                       ? result.source.simulated
-                        ? `Total que informa la respuesta simulada: ${result.total.toLocaleString('es-PE')} · `
+                        ? `${result.source.synthetic ? 'Total inventado' : 'Total que informa el ejemplo de la documentación'}: ${result.total.toLocaleString('es-PE')} · `
                         : `${result.total.toLocaleString('es-PE')} en total en TheirStack · `
                       : ''}
                     Haz clic en una fila para ver su clasificación.
@@ -407,11 +484,12 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                   {view === 'table' && <MagnitudeKey />}
                   <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
                   <CostStatus mode={mode} source={result.source} plan={plan} />
-                  {result.source.simulated && (
+                  {result.source.simulated && !result.source.synthetic && (
                     <p className="cost-status">
-                      La respuesta simulada no aplica tus filtros: muestra la forma y el tipo de datos que devuelve el servicio.
+                      El ejemplo de la documentación no aplica tus filtros: muestra la forma y el tipo de datos que devuelve el servicio.
                     </p>
                   )}
+                  {result.source.synthetic && <p className="cost-status">Son registros inventados que siguen tus filtros: no son datos reales.</p>}
                   {storageOk && !result.source.simulated && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
                 </div>
                 <div className="foot-actions">
@@ -425,7 +503,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                     Descargar CSV
                   </button>
                   {!result.source.simulated && lastPageFull && (
-                    <button type="button" className="secondary" disabled={loading} onClick={() => run(result.page + 1)}>
+                    <button type="button" className="secondary" disabled={loading} onClick={() => requestRun(result.page + 1)}>
                       Cargar {pageSize} más ({estimateCredits(mode, pageSize)} créditos)
                     </button>
                   )}
@@ -459,6 +537,18 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
         />
       )}
       {source && <SourceSheet source={source} onClose={() => setSource(null)} />}
+      {confirmPage !== null && (
+        <ConfirmRealDialog
+          summary={confirmSummary}
+          onCancel={() => setConfirmPage(null)}
+          onConfirm={(skipFuture) => {
+            const page = confirmPage;
+            if (skipFuture) writeSkipConfirm(provider.id);
+            setConfirmPage(null);
+            void run(page);
+          }}
+        />
+      )}
     </>
   );
 }

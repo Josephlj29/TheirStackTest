@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { humanizeParam } from '../lib/humanize';
 import type { Mode } from '../lib/filters';
 import { loadRequestParams, type ParamSpec } from '../lib/openapi';
+import { PARAM_GROUPS, SENT_GROUP_ID, friendlyType, groupOfParam, isDateParam, paramDescriptionEs, valueLabel } from '../lib/paramInfo';
+import { ChevronDown } from './Icons';
 import { Sheet } from './Sheet';
 
 interface Props {
@@ -54,7 +57,7 @@ const COMBO_OF: Record<Mode, Record<string, string>> = {
     funding_stage_or: 'Financiamiento',
     company_type: 'Tipo de empresa',
     job_filters: 'Contratando en, Ofertas de los, Habilidad, Seniority, Modalidad, Plataforma',
-    min_num_jobs_found: '(automático)',
+    min_num_jobs_found: 'Automático',
     order_by: 'Ordenar por',
     limit: 'Resultados',
     page: 'Paginación',
@@ -62,7 +65,9 @@ const COMBO_OF: Record<Mode, Record<string, string>> = {
   },
 };
 
-const MAX_ENUM_TAGS = 14;
+const MAX_TAGS = 14;
+const MAX_VALUE_CHIPS = 8;
+const OPEN_BY_DEFAULT = new Set([SENT_GROUP_ID, 'fechas', 'ubicacion']);
 
 function compactJson(v: unknown): string {
   return JSON.stringify(v) ?? '—';
@@ -127,6 +132,7 @@ function parseDraft(spec: ParamSpec, text: string): Parsed {
 function placeholderFor(spec: ParamSpec): string {
   if (spec.kind === 'array' || spec.kind === 'array-enum') return 'valor1, valor2';
   if (spec.kind === 'json') return 'JSON';
+  if (isDateParam(spec.name)) return 'AAAA-MM-DD';
   return '';
 }
 
@@ -153,7 +159,8 @@ function Editor({ spec, override, onCommit }: { spec: ParamSpec; override: unkno
   };
 
   if (spec.kind === 'boolean' || spec.kind === 'enum') {
-    const options = spec.kind === 'boolean' ? ['true', 'false'] : spec.enumValues ?? [];
+    const options = spec.kind === 'boolean' ? ['true', 'false'] : (spec.enumValues ?? []);
+    const text = (o: string) => (spec.kind === 'boolean' ? (o === 'true' ? 'Sí' : 'No') : valueLabel(spec.name, o));
     return (
       <select
         className="param-input"
@@ -164,10 +171,10 @@ function Editor({ spec, override, onCommit }: { spec: ParamSpec; override: unkno
           commit(e.target.value);
         }}
       >
-        <option value="">—</option>
+        <option value="">Sin valor manual</option>
         {options.map((o) => (
           <option key={o} value={o}>
-            {o}
+            {text(o)}
           </option>
         ))}
       </select>
@@ -199,41 +206,115 @@ function Editor({ spec, override, onCommit }: { spec: ParamSpec; override: unkno
   );
 }
 
+/** Values the parameter accepts, as chips with their Spanish names where we know them. */
 function AllowedValues({ spec }: { spec: ParamSpec }) {
-  if (spec.enumValues?.length) {
-    const shown = spec.enumValues.slice(0, MAX_ENUM_TAGS);
-    const rest = spec.enumValues.length - shown.length;
-    return (
-      <div className="tags" title={spec.enumValues.join(', ')}>
+  if (!spec.enumValues?.length) return null;
+  const shown = spec.enumValues.slice(0, MAX_TAGS);
+  const rest = spec.enumValues.length - shown.length;
+  return (
+    <div className="param-line">
+      <span className="param-line-label">Valores permitidos</span>
+      <div className="tags">
         {shown.map((v) => (
-          <span className="tag" key={v}>
-            {v}
+          <span className="tag" key={v} title={v}>
+            {valueLabel(spec.name, v)}
           </span>
         ))}
         {rest > 0 && <span className="cell-sub">+{rest} más</span>}
       </div>
-    );
-  }
-  const d = spec.defaultValue;
-  const hasDefault = d !== undefined && d !== null && !(Array.isArray(d) && d.length === 0);
-  return hasDefault ? <span className="cell-sub">Por defecto: {compactJson(d)}</span> : <span className="cell-sub">—</span>;
+    </div>
+  );
 }
 
-function Description({ text }: { text: string }) {
+/** The value being sent, as compact chips (a list) or one chip (a scalar); objects stay as short JSON. */
+function CurrentValue({ name, value }: { name: string; value: unknown }) {
+  if (value === undefined) return null;
+  const items = Array.isArray(value) ? value : [value];
+  const scalars = items.every((v) => v === null || typeof v !== 'object');
+  return (
+    <div className="param-line">
+      <span className="param-line-label">Valor actual</span>
+      {scalars ? (
+        <div className="tags">
+          {items.slice(0, MAX_VALUE_CHIPS).map((v, i) => (
+            <span className="tag strong" key={`${String(v)}-${i}`} title={String(v)}>
+              {typeof v === 'boolean' ? (v ? 'Sí' : 'No') : valueLabel(name, String(v))}
+            </span>
+          ))}
+          {items.length > MAX_VALUE_CHIPS && <span className="cell-sub">+{items.length - MAX_VALUE_CHIPS} más</span>}
+        </div>
+      ) : (
+        <code className="param-value" title={compactJson(value)}>
+          {compactJson(value)}
+        </code>
+      )}
+    </div>
+  );
+}
+
+function OriginalDescription({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
-  if (!text) return <span className="cell-sub">—</span>;
   const long = text.length > 150;
   return (
-    <div>
-      <div className={`param-desc${open ? '' : ' clamp'}`} title={long && !open ? text : undefined}>
-        {text}
-      </div>
+    <div className="param-original">
+      <span className={open ? '' : 'clamp'} title={long && !open ? text : undefined}>
+        Descripción original: {text}
+      </span>
       {long && (
         <button type="button" className="row-action" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           {open ? 'ver menos' : 'ver más'}
         </button>
       )}
     </div>
+  );
+}
+
+interface Entry {
+  spec: ParamSpec;
+  label: string;
+  descriptionEs: string | undefined;
+  group: string;
+  sent: boolean;
+  manual: boolean;
+}
+
+interface CardProps {
+  entry: Entry;
+  combo: string | undefined;
+  /** The value that will be sent for this parameter (combo or manual). */
+  value: unknown;
+  override: unknown;
+  onOverride: (v: unknown) => void;
+}
+
+function ParamCard({ entry, combo, value, override, onOverride }: CardProps) {
+  const { spec, label, descriptionEs, manual } = entry;
+  return (
+    <li className="param-card">
+      <div className="param-head">
+        <strong className="param-title">{label}</strong>
+        <code className="param-code">{spec.name}</code>
+        <span className="param-kind">{friendlyType(spec)}</span>
+      </div>
+      {(manual || combo || spec.deprecated) && (
+        <div className="tags param-flags">
+          {manual && <span className="tag manual">Manual</span>}
+          {!manual && combo && <span className="tag">{combo === 'Automático' ? 'Automático' : `Combo: ${combo}`}</span>}
+          {spec.deprecated && <span className="tag">Obsoleto</span>}
+        </div>
+      )}
+      {descriptionEs ? <p className="param-desc-es">{descriptionEs}</p> : spec.description ? <OriginalDescription text={spec.description} /> : null}
+      <AllowedValues spec={spec} />
+      <CurrentValue name={spec.name} value={value} />
+      <div className="param-editor">
+        <Editor spec={spec} override={override} onCommit={onOverride} />
+        {manual && (
+          <button type="button" className="row-action" onClick={() => onOverride(undefined)}>
+            Quitar
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -244,6 +325,7 @@ export function ParamsSheet({ mode, endpoint, body, overrides, onOverride, onCle
   const [query, setQuery] = useState('');
   const [onlySent, setOnlySent] = useState(false);
   const [hideDeprecated, setHideDeprecated] = useState(true);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let live = true;
@@ -259,24 +341,43 @@ export function ParamsSheet({ mode, endpoint, body, overrides, onOverride, onCle
 
   const combos = COMBO_OF[mode];
   const overrideCount = Object.keys(overrides).length;
+  const q = query.trim().toLowerCase();
 
-  const visible = useMemo(() => {
-    if (!specs) return [];
-    const q = query.trim().toLowerCase();
-    return specs.filter((s) => {
-      const isSent = body[s.name] !== undefined;
-      // A deprecated parameter that is being sent (order_by, for one) stays visible.
-      if (hideDeprecated && s.deprecated && !isSent && !(s.name in overrides)) return false;
-      if (onlySent && !isSent) return false;
-      return !q || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
-    });
-  }, [specs, query, onlySent, hideDeprecated, body, overrides]);
+  const entries = useMemo<Entry[]>(
+    () =>
+      (specs ?? []).map((spec) => ({
+        spec,
+        label: humanizeParam(spec.name),
+        descriptionEs: paramDescriptionEs(spec.name),
+        group: groupOfParam(spec.name),
+        sent: body[spec.name] !== undefined,
+        manual: spec.name in overrides,
+      })),
+    [specs, body, overrides],
+  );
+
+  const visible = useMemo(
+    () =>
+      entries.filter((e) => {
+        // A deprecated parameter that is being sent (order_by, for one) stays visible.
+        if (hideDeprecated && e.spec.deprecated && !e.sent && !e.manual) return false;
+        if (onlySent && !e.sent) return false;
+        return !q || [e.spec.name, e.label, e.descriptionEs ?? '', e.spec.description].some((text) => text.toLowerCase().includes(q));
+      }),
+    [entries, q, onlySent, hideDeprecated],
+  );
+
+  const sections = PARAM_GROUPS.map((g) => ({
+    ...g,
+    items: visible.filter((e) => (g.id === SENT_GROUP_ID ? e.sent : !e.sent && e.group === g.id)),
+  })).filter((g) => g.items.length > 0);
+
+  const inUse = entries.filter((e) => e.sent).length;
 
   return (
-    <Sheet wide title="Parámetros de búsqueda" subtitle={`POST ${endpoint}${specs ? ` · ${specs.length} parámetros` : ''}`} onClose={onClose}>
+    <Sheet wide title="Parámetros de búsqueda" subtitle={`POST ${endpoint}`} onClose={onClose}>
       <p className="params-note">
-        Los valores de «En esta solicitud» salen de los combos. Un valor que escribas aquí se envía tal cual y tiene prioridad sobre el combo
-        (aparece como «Manual»).
+        Los parámetros de «En esta solicitud» salen de los combos. Un valor que escribas aquí tiene prioridad y se envía tal cual («Manual»).
       </p>
       {mode === 'jobs' && (
         <p className="params-note">
@@ -335,83 +436,42 @@ export function ParamsSheet({ mode, endpoint, body, overrides, onOverride, onCle
       ) : (
         <>
           <p className="params-count" aria-live="polite">
-            Mostrando {visible.length} de {specs.length} parámetros.
+            {specs.length} parámetros · {inUse} en uso · {overrideCount} {overrideCount === 1 ? 'manual' : 'manuales'}
+            {visible.length !== specs.length && ` · mostrando ${visible.length}`}
           </p>
-          <div className="table-scroll params-scroll">
-            <table className="params-table">
-              <caption className="sr-only">Parámetros que acepta {endpoint}</caption>
-              <thead>
-                <tr>
-                  {['Parámetro', 'Tipo', 'Valores permitidos', 'Descripción', 'Combo', 'En esta solicitud', 'Editar'].map((h) => (
-                    <th key={h}>
-                      <span className="th">{h}</span>
-                    </th>
+
+          <div className="param-groups">
+            {sections.map((g) => (
+              <details
+                key={g.id}
+                className="param-group"
+                open={q ? true : (openGroups[g.id] ?? OPEN_BY_DEFAULT.has(g.id))}
+                onToggle={(e) => {
+                  if (q) return;
+                  const isOpen = e.currentTarget.open;
+                  setOpenGroups((all) => (all[g.id] === isOpen ? all : { ...all, [g.id]: isOpen }));
+                }}
+              >
+                <summary>
+                  <ChevronDown className="group-chevron" />
+                  <span className="group-name">{g.label}</span>
+                  <span className="group-count">{g.items.length}</span>
+                </summary>
+                <ul className="param-list">
+                  {g.items.map((e) => (
+                    <ParamCard
+                      key={e.spec.name}
+                      entry={e}
+                      combo={combos[e.spec.name]}
+                      value={body[e.spec.name]}
+                      override={overrides[e.spec.name]}
+                      onOverride={(v) => onOverride(e.spec.name, v)}
+                    />
                   ))}
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((s) => {
-                  const manual = s.name in overrides;
-                  const value = body[s.name];
-                  return (
-                    <tr key={s.name}>
-                      <td>
-                        <div className="param-name">
-                          {s.name.split('_').map((part, i, all) => (
-                            <span key={i}>
-                              {part}
-                              {i < all.length - 1 && (
-                                <>
-                                  _<wbr />
-                                </>
-                              )}
-                            </span>
-                          ))}
-                        </div>
-                        {(s.deprecated || manual) && (
-                          <div className="tags param-flags">
-                            {s.deprecated && <span className="tag">Obsoleto</span>}
-                            {manual && <span className="tag manual">Manual</span>}
-                          </div>
-                        )}
-                      </td>
-                      <td className="param-type">{s.type}</td>
-                      <td>
-                        <AllowedValues spec={s} />
-                      </td>
-                      <td>
-                        <Description text={s.description} />
-                      </td>
-                      <td>{combos[s.name] ?? '—'}</td>
-                      <td>
-                        {value === undefined ? (
-                          <span className="cell-sub">—</span>
-                        ) : (
-                          <code className="param-value" title={compactJson(value)}>
-                            {compactJson(value)}
-                          </code>
-                        )}
-                      </td>
-                      <td className="param-edit">
-                        <Editor spec={s} override={overrides[s.name]} onCommit={(v) => onOverride(s.name, v)} />
-                        {manual && (
-                          <button type="button" className="row-action" onClick={() => onOverride(s.name, undefined)}>
-                            Quitar
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-                {visible.length === 0 && (
-                  <tr>
-                    <td colSpan={7}>
-                      <span className="cell-sub">Ningún parámetro coincide con los filtros.</span>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                </ul>
+              </details>
+            ))}
+            {sections.length === 0 && <p className="params-empty">Ningún parámetro coincide con los filtros.</p>}
           </div>
         </>
       )}

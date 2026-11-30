@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { simulationMarker } from '../lib/dataMode';
 import { JsonView } from './JsonView';
 import { Sheet } from './Sheet';
 
@@ -16,8 +17,10 @@ export interface SourceRecord {
   ms?: number;
   at?: Date;
   rows?: number;
-  /** Simulated: the request was not sent and the response comes from a documented scenario. */
+  /** Simulated: the request was not sent and the response comes from a documented example or was invented. */
   simulated?: boolean;
+  /** With `simulated`: the response is synthetic data built from the request, not a documented example. */
+  synthetic?: boolean;
   /** The scenario a simulated response was taken from. */
   scenario?: { label: string; sourceLabel: string };
   /** Credits charged by this search, from the billing headers or the balance difference. */
@@ -39,7 +42,7 @@ export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose
   return (
     <Sheet
       title="Fuente de los datos"
-      subtitle={`${source.provider ? `${source.provider} · ` : ''}${method} ${source.endpoint}${source.simulated ? ' · respuesta simulada, no se envió al servicio' : ''}`}
+      subtitle={`${source.provider ? `${source.provider} · ` : ''}${method} ${source.endpoint}${source.simulated ? ` · ${simulationMarker(source.synthetic).toLowerCase()}, no se envió al servicio` : ''}`}
       tabs={tabs}
       activeTab={tab}
       onTab={setTab}
@@ -72,7 +75,7 @@ export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose
           <dt>Créditos cobrados</dt>
           <dd className={!source.simulated && source.creditsCharged == null ? 'empty' : undefined}>
             {source.simulated
-              ? 'Simulado, sin costo'
+              ? 'Sin costo'
               : source.creditsCharged != null
                 ? source.creditsCharged.toLocaleString('es-PE')
                 : '—'}
@@ -80,7 +83,7 @@ export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose
         </div>
         {source.simulated && source.scenario && (
           <div className="fact wide">
-            <dt>Escenario simulado</dt>
+            <dt>{source.synthetic ? 'Datos' : 'Escenario del ejemplo'}</dt>
             <dd>
               {source.scenario.label}
               <span className="cell-sub">Fuente: {source.scenario.sourceLabel}</span>

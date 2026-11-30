@@ -10,11 +10,13 @@ interface Props {
   onClose: () => void;
   /** Wider dialog for table-heavy content. */
   wide?: boolean;
+  /** Small dialog for a short question (a confirmation). */
+  narrow?: boolean;
   children: ReactNode;
 }
 
 /** Modal sheet built on the native <dialog>: focus trapping, Esc and the top layer come for free. */
-export function Sheet({ title, subtitle, tabs, activeTab, onTab, onClose, wide, children }: Props) {
+export function Sheet({ title, subtitle, tabs, activeTab, onTab, onClose, wide, narrow, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -27,7 +29,7 @@ export function Sheet({ title, subtitle, tabs, activeTab, onTab, onClose, wide, 
   return (
     <dialog
       ref={ref}
-      className={wide ? 'sheet wide' : 'sheet'}
+      className={wide ? 'sheet wide' : narrow ? 'sheet narrow' : 'sheet'}
       aria-labelledby="sheet-title"
       onCancel={(e) => {
         e.preventDefault();

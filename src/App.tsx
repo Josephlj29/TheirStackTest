@@ -52,8 +52,8 @@ export default function App() {
   /** Credentials present on the server for a provider; null until the status is known. */
   const configured = (p: ProviderDefinition): boolean | null => (status ? status.providers[p.id] === true : null);
 
-  /** Real data needs the provider's key on the server; without it the provider always runs simulated. */
-  const modeOf = (p: ProviderDefinition): DataMode => (dataModes[p.id] === 'real' && configured(p) === true ? 'real' : 'simulated');
+  /** Real data needs the provider's key on the server; without it a saved "Reales" falls back to the documented examples. */
+  const modeOf = (p: ProviderDefinition): DataMode => (dataModes[p.id] === 'real' && configured(p) !== true ? 'examples' : dataModes[p.id]);
 
   const chooseDataMode = (id: ProviderId, mode: DataMode) => {
     setDataModes((all) => ({ ...all, [id]: mode }));
@@ -82,7 +82,7 @@ export default function App() {
             active={p.id === providerId}
             railSlot={railSlot}
             configured={configured(p)}
-            simulated={modeOf(p) === 'simulated'}
+            dataMode={modeOf(p)}
             storageOk={status?.storageConfigured === true}
           />
         ) : (
@@ -92,7 +92,7 @@ export default function App() {
             active={p.id === providerId}
             railSlot={railSlot}
             configured={configured(p)}
-            simulated={modeOf(p) === 'simulated'}
+            dataMode={modeOf(p)}
           />
         ),
       )}

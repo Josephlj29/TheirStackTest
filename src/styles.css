@@ -2307,3 +2307,310 @@ dialog.sheet.wide {
     transition-duration: 1ms !important;
   }
 }
+
+/* ---------- Three data modes, synthetic line, connection probe ---------- */
+
+/* Ejemplos | Sintéticos | Reales: three segments in the 280px rail. */
+.modes.data-modes {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.modes.data-modes button {
+  padding: 9px 0;
+  font-size: 13px;
+  letter-spacing: 0.03em;
+}
+
+/* Replaces the scenario picker in synthetic mode. */
+.synthetic-line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.synthetic-text {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.synthetic-text strong {
+  color: var(--ink);
+}
+
+.synthetic-line .text-button:disabled {
+  color: var(--p5);
+  cursor: not-allowed;
+}
+
+/* "Probar conexión (gratis)" in the rail, real mode only. */
+.probe {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--p3);
+}
+
+.probe .text-button:disabled {
+  color: var(--p7);
+  cursor: progress;
+}
+
+.rail-credits .probe-error {
+  color: var(--critical-soft);
+}
+
+/* ---------- Confirmation before a real run ---------- */
+
+dialog.sheet.narrow {
+  width: min(540px, calc(100vw - 32px));
+}
+
+.confirm-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.confirm-facts .fact:nth-child(3n) {
+  border-right: 1px solid var(--p9);
+}
+
+.confirm-facts .fact:nth-child(2n) {
+  border-right: 0;
+}
+
+.confirm-facts .fact dd .cell-sub {
+  display: block;
+  font-weight: 400;
+}
+
+.confirm-note {
+  margin: 16px 0 10px;
+  max-width: 60ch;
+  color: var(--ink-2);
+}
+
+.confirm-skip {
+  margin-bottom: 18px;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* ---------- Parameters sheet: grouped cards ---------- */
+
+.param-groups {
+  display: grid;
+  gap: 12px;
+}
+
+.param-group {
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.param-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--p9);
+  color: var(--p3);
+  font: 600 14px var(--font-cond);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  list-style: none;
+}
+
+.param-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.param-group > summary:hover {
+  background: var(--p8);
+}
+
+.group-chevron {
+  flex: none;
+  transform: rotate(-90deg);
+  transition: transform 160ms var(--ease);
+}
+
+.param-group[open] > summary .group-chevron {
+  transform: none;
+}
+
+.group-name {
+  flex: 1;
+}
+
+.group-count {
+  min-width: 24px;
+  padding: 0 7px;
+  background: var(--p2);
+  color: #fff;
+  font: 600 12px/20px var(--font-cond);
+  text-align: center;
+}
+
+.param-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+  list-style: none;
+}
+
+.param-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.param-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.param-title {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.param-code {
+  font: 12px var(--font-code);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.param-kind {
+  margin-left: auto;
+  font: 600 12px var(--font-cond);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--p4);
+}
+
+.param-card .tag {
+  white-space: normal;
+}
+
+.param-desc-es {
+  margin: 0;
+  max-width: 75ch;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.param-original {
+  font-size: 12.5px;
+  color: var(--p5);
+}
+
+.param-original .clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.param-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.param-line-label {
+  font: 600 12px var(--font-cond);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.param-line .param-value {
+  max-width: 100%;
+}
+
+.param-editor {
+  margin-top: auto;
+}
+
+.param-editor .param-input {
+  width: 100%;
+}
+
+.param-editor .row-action {
+  margin-top: 4px;
+}
+
+.params-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--ink-2);
+}
+
+/* ---------- Catalog form: sections ---------- */
+
+.form-section + .form-section,
+.form-section + .form-advanced,
+.form-advanced + .form-section {
+  border-top: 1px solid var(--p9);
+}
+
+.form-section-title {
+  margin: 0;
+  padding: 14px 18px 0;
+  font: 600 16px/1.2 var(--font-cond);
+  letter-spacing: 0.03em;
+}
+
+.form-section-title + .filter-grid {
+  padding-top: 10px;
+}
+
+.form-advanced > summary {
+  padding: 12px 18px;
+  color: var(--p3);
+  font: 600 14px var(--font-cond);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.form-advanced > summary:hover {
+  color: var(--ink);
+}
+
+.form-advanced-active {
+  text-transform: none;
+  letter-spacing: 0;
+  font: 400 13px var(--font-ui);
+  color: var(--ink-2);
+}
+
+.field-help.original {
+  color: var(--p5);
+}
+
+/* The run row (scenario or synthetic line, meter, button) is wider than the work area at 1440px: wrap it under the links instead of cutting the button. */
+.filters-foot {
+  flex-wrap: wrap;
+}
+
+.run {
+  margin-left: auto;
+}

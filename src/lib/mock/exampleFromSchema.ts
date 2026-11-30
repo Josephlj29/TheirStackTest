@@ -13,7 +13,7 @@ export interface BuildOptions {
 
 const DEFAULT_MAX_DEPTH = 8;
 
-function lookup(spec: Schema, ref: string): Schema | undefined {
+export function lookup(spec: Schema, ref: string): Schema | undefined {
   if (!ref.startsWith('#/')) return undefined;
   return ref
     .slice(2)
@@ -21,14 +21,14 @@ function lookup(spec: Schema, ref: string): Schema | undefined {
     .reduce<Schema | undefined>((acc, key) => acc?.[key.replace(/~1/g, '/').replace(/~0/g, '~')], spec);
 }
 
-interface Resolved {
+export interface Resolved {
   schema: Schema;
   /** `$ref`s followed on the way down, used to stop cycles. */
   stack: string[];
 }
 
 /** Follows `$ref` and merges `allOf`. The keywords written next to a `$ref` (examples, default) win over the target's. Returns null on a cycle. */
-function resolveNode(spec: Schema, node: Schema, stack: string[]): Resolved | null {
+export function resolveNode(spec: Schema, node: Schema, stack: string[]): Resolved | null {
   let cur: Schema = node;
   let seen = stack;
   const overlay: Schema = {};
@@ -57,7 +57,7 @@ function resolveNode(spec: Schema, node: Schema, stack: string[]): Resolved | nu
   return { schema: { ...out, ...overlay }, stack: seen };
 }
 
-function isNullSchema(s: Schema | undefined): boolean {
+export function isNullSchema(s: Schema | undefined): boolean {
   return !!s && (s.type === 'null' || (Array.isArray(s.type) && s.type.length === 1 && s.type[0] === 'null'));
 }
 

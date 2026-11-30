@@ -3,6 +3,7 @@
 
 import type { BuiltRequest } from '../lib/catalogRequest';
 import { runMock } from '../lib/mock/executor';
+import { PROBE_NETWORK_ERROR, type ProbeState } from '../lib/probe';
 import type { MockScenario } from '../lib/mock/scenarios';
 import type { ProviderDefinition } from '../providers/types';
 
@@ -78,6 +79,18 @@ export async function fetchBalance(provider: ProviderDefinition): Promise<number
     return res.ok ? readBalance(provider, res.body) : null;
   } catch {
     return null;
+  }
+}
+
+/** "Probar conexión": reads the free balance endpoint and says whether it worked, with a friendly message when it did not. Never throws. */
+export async function probeBalance(provider: ProviderDefinition): Promise<ProbeState> {
+  if (!provider.balance) return { status: 'error', message: `${provider.name} no tiene una consulta gratuita de saldo.` };
+  try {
+    const res = await fetchJson(`${provider.proxyPrefix}${provider.balance.path}`, { headers: { Accept: 'application/json' } }, 20_000);
+    if (!res.ok) return { status: 'error', message: describeCatalogError(res.status, provider.name, res.body) };
+    return { status: 'ok', balance: readBalance(provider, res.body) };
+  } catch (e) {
+    return { status: 'error', message: e instanceof CatalogError ? e.message : PROBE_NETWORK_ERROR };
   }
 }
 

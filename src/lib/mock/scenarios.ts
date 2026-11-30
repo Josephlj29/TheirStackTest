@@ -10,7 +10,7 @@ import { exampleFromSchema } from './exampleFromSchema';
 
 type Schema = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-export type ScenarioSource = 'documentacion' | 'valores-ejemplo' | 'esquema' | 'guia-errores' | 'sintetico';
+export type ScenarioSource = 'documentacion' | 'valores-ejemplo' | 'esquema' | 'guia-errores' | 'sintetico' | 'generado';
 
 export interface MockScenario {
   /** Unique within one operation. */

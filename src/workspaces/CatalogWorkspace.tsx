@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CatalogError, callOperation, callOperationMock, fetchBalance, readBalance } from '../api/catalog';
+import { CatalogError, callOperation, callOperationMock, fetchBalance, probeBalance, readBalance } from '../api/catalog';
+import { ConfirmRealDialog } from '../components/ConfirmRealDialog';
 import { Fuente } from '../components/Figures';
 import { SingleCombo } from '../components/Combo';
 import { ScenarioPicker } from '../components/ScenarioPicker';
+import { SyntheticLine } from '../components/SyntheticLine';
 import { countRecords, GenericResult } from '../components/GenericResult';
-import { Code, Info, Play, Reset, Sliders } from '../components/Icons';
+import { Code, Info, Play, Reset } from '../components/Icons';
 import { JsonView } from '../components/JsonView';
 import { MethodNote } from '../components/MethodNote';
 import { CatalogRailBody } from '../components/Rail';
@@ -13,8 +15,12 @@ import { SourceSheet, type SourceRecord } from '../components/SourceSheet';
 import { buildRequest, fieldInRule, JSON_FORMAT_MESSAGE, listItems, previewRequest, sameValues, validate, type FormValues } from '../lib/catalogRequest';
 import { costSentenceEs, creditsText, loadCatalog, unitEs, type Catalog, type Operation, type ParamField } from '../lib/openapiCatalog';
 import { formatUsd, hasUsdPrice, usdPerCredit, type PricingPlan } from '../lib/pricing';
-import { defaultScenario } from '../lib/mock/scenarios';
-import { useScenarios } from '../lib/mock/useScenarios';
+import { readSkipConfirm, simulationMarker, writeSkipConfirm, type DataMode } from '../lib/dataMode';
+import { paramHelp } from '../lib/humanize';
+import { defaultScenario, type ScenarioTarget } from '../lib/mock/scenarios';
+import { generateSynthetic, planSynthetic, syntheticScenario, syntheticSeed } from '../lib/mock/synthetic';
+import { useProviderSpec, useScenarios } from '../lib/mock/useScenarios';
+import { PROBE_IDLE, type ProbeState } from '../lib/probe';
 import { usePlan } from '../lib/usePlan';
 import type { Option } from '../lib/options';
 import type { ProviderDefinition } from '../providers/types';
@@ -33,8 +39,8 @@ interface ErrorState {
   message: string;
   status?: number;
   body?: unknown;
-  /** The error comes from a simulated scenario, not from the service. */
-  simulated?: boolean;
+  /** Stamp shown when the error comes from an example or a synthetic answer, not from the service. */
+  marker?: string;
 }
 
 interface Props {
@@ -44,8 +50,8 @@ interface Props {
   railSlot: HTMLElement | null;
   /** Whether the server holds the provider's credentials; null while unknown. */
   configured: boolean | null;
-  /** Simulated mode: runs answer with a documented scenario and touch neither the service nor the balance. */
-  simulated: boolean;
+  /** `examples` and `synthetic` answer without calling the service: they touch neither the balance nor the credits. */
+  dataMode: DataMode;
 }
 
 const PERSONAL_DATA_NOTICE = 'Esta consulta devuelve datos personales de contacto. Úsala solo con fines autorizados y conforme a la Ley N.° 29733.';
@@ -95,7 +101,9 @@ function round(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-export function CatalogWorkspace({ provider, active, railSlot, configured, simulated }: Props) {
+export function CatalogWorkspace({ provider, active, railSlot, configured, dataMode }: Props) {
+  const simulated = dataMode !== 'real';
+  const synthetic = dataMode === 'synthetic';
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -111,9 +119,12 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
   const [sessionCredits, setSessionCredits] = useState(0);
   const [plan, setPlan] = usePlan(provider);
   const [source, setSource] = useState<SourceRecord | null>(null);
-  const [moreFor, setMoreFor] = useState<string | null>(null);
   const [attemptedFor, setAttemptedFor] = useState<string | null>(null);
   const [scenarioIds, setScenarioIds] = useState<Record<string, string>>({});
+  /** How many times each operation asked for "Regenerar": it changes the seed of the synthetic sample. */
+  const [seedBumps, setSeedBumps] = useState<Record<string, number>>({});
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [probe, setProbe] = useState<ProbeState>(PROBE_IDLE);
 
   useEffect(() => {
     let live = true;
@@ -138,12 +149,12 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
   }, [active, simulated, configured, provider]);
 
   const op = useMemo(() => catalog?.operations.find((o) => o.id === selectedId) ?? null, [catalog, selectedId]);
-  const scenarios = useScenarios(provider, op ? { kind: 'catalog', path: op.path, method: op.method } : null, simulated);
+  const scenarios = useScenarios(provider, op ? { kind: 'catalog', path: op.path, method: op.method } : null, dataMode === 'examples');
+  const spec = useProviderSpec(provider, synthetic);
   const scenario = (op && scenarios.find((s) => s.id === scenarioIds[op.id])) || defaultScenario(scenarios);
   const opValues: FormValues = (op && (values[op.id] ?? defaultsOf(op))) || {};
   const result = op ? (results[op.id] ?? null) : null;
   const attempted = op !== null && attemptedFor === op.id;
-  const showMore = op !== null && moreFor === op.id;
 
   const selectOp = (id: string) => {
     setSelectedId(id);
@@ -181,23 +192,29 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
     query: req.query,
     body: req.params,
     provider: provider.name,
-    ...(simulated ? { simulated: true } : {}),
+    ...(simulated ? { simulated: true, synthetic: synthetic || undefined } : {}),
   });
 
-  const run = async () => {
+  const run = async (bump = op ? (seedBumps[op.id] ?? 0) : 0) => {
     if (!op) return;
     setAttemptedFor(op.id);
     const b = buildRequest(op, opValues);
     if (!b.ok) return;
     const { request } = b;
-    if (simulated && !scenario) return;
+    if (dataMode === 'examples' && !scenario) return;
+    if (synthetic && !spec) return;
+    const target: ScenarioTarget = { kind: 'catalog', path: op.path, method: op.method };
+    // Synthetic: the sample is built from this exact request, so it follows the data on screen.
+    const runScenario = synthetic
+      ? syntheticScenario(provider, generateSynthetic({ providerId: provider.id, spec, target, request: request.params, seed: syntheticSeed(provider.id, target, request.params, bump) }))
+      : scenario;
     const before = balance;
     setLoading(true);
     setError(null);
     try {
-      if (simulated && scenario) {
-        // Nothing leaves the browser: the answer is the documented scenario, so there is no balance to read and nothing to add to the session tally.
-        const { data, ms } = await callOperationMock(provider, scenario);
+      if (simulated && runScenario) {
+        // Nothing leaves the browser: the answer is a documented example or invented data, so there is no balance to read and nothing to add to the session tally.
+        const { data, ms } = await callOperationMock(provider, runScenario);
         const at = new Date();
         const rows = countRecords(data);
         const estimate = op.costCredits === null ? null : op.perResult ? op.costCredits * rows : op.costCredits;
@@ -209,7 +226,8 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
           rows,
           creditsCharged: 0,
           simulated: true,
-          scenario: { label: scenario.label, sourceLabel: scenario.sourceLabel },
+          synthetic: synthetic || undefined,
+          scenario: { label: runScenario.label, sourceLabel: runScenario.sourceLabel },
         };
         setResults((r) => ({ ...r, [op.id]: { source: record, data, charged: 0, estimate, left: null } }));
         setView('clasificacion');
@@ -242,11 +260,38 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
       );
       setSessionCredits((n) => round(n + (charged ?? estimate ?? 0)));
     } catch (e) {
-      if (e instanceof CatalogError) setError({ message: e.message, status: e.status || undefined, body: e.body, simulated: simulated || undefined });
+      if (e instanceof CatalogError) setError({ message: e.message, status: e.status || undefined, body: e.body, marker: simulated ? simulationMarker(synthetic) : undefined });
       else setError({ message: 'No se pudo conectar con el servicio de datos. Intenta de nuevo o avisa al administrador del módulo.' });
     } finally {
       setLoading(false);
     }
+  };
+
+  /** Real runs spend credits: check the form, then ask first, unless the tester asked not to be asked again during this session. */
+  const requestRun = () => {
+    if (!op) return;
+    setAttemptedFor(op.id);
+    if (!buildRequest(op, opValues).ok) return;
+    if (!simulated && op.costCredits !== 0 && !readSkipConfirm(provider.id)) {
+      setConfirmOpen(true);
+      return;
+    }
+    void run();
+  };
+
+  const regenerate = () => {
+    if (!op) return;
+    const next = (seedBumps[op.id] ?? 0) + 1;
+    setSeedBumps((all) => ({ ...all, [op.id]: next }));
+    void run(next);
+  };
+
+  /** "Probar conexión": the balance endpoint is free, so this never spends credits. */
+  const probeConnection = async () => {
+    setProbe({ status: 'checking' });
+    const result = await probeBalance(provider);
+    if (result.status === 'ok' && result.balance !== null) setBalance(result.balance);
+    setProbe(result);
   };
 
   // ---------- Derived copy ----------
@@ -259,15 +304,22 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
   const usedPct = balance !== null && bounds.max !== null ? Math.min(100, (bounds.max / Math.max(balance, 1)) * 100) : 0;
   const liveDisabled = !simulated && configured === false;
 
-  // JSON bodies are short and their examples fill several fields at once, so every field stays in view.
-  const showAll = op?.method === 'post';
-  const primaryFields = op ? op.params.filter((p) => showAll || p.required || fieldInRule(op, p)) : [];
-  const moreFields = op ? op.params.filter((p) => !primaryFields.includes(p)) : [];
-  const moreActive = moreFields.filter((p) => (opValues[p.name] ?? '').trim() !== '').length;
+  // Form sections: what the operation needs, the fields most worth filling, and the rest (collapsed).
+  const requiredFields = op ? op.params.filter((p) => p.required || fieldInRule(op, p)) : [];
+  const optionalFields = op ? op.params.filter((p) => !requiredFields.includes(p)) : [];
+  const mainFields = optionalFields.filter((p, i) => p.example !== undefined || p.kind === 'enum' || i < 6);
+  const advancedFields = optionalFields.filter((p) => !mainFields.includes(p));
+  const advancedActive = advancedFields.filter((p) => (opValues[p.name] ?? '').trim() !== '').length;
+  const sectionCount = [requiredFields, mainFields, advancedFields].filter((list) => list.length > 0).length;
+  const syntheticPlan = useMemo(
+    () => (op ? planSynthetic(spec, { kind: 'catalog', path: op.path, method: op.method }, pendingRequest?.params ?? {}) : null),
+    [op, spec, pendingRequest],
+  );
   const ruleFieldTag = (p: ParamField) => (!p.required && op && fieldInRule(op, p) ? 'uno de estos datos' : null);
   const currentExample = op ? (op.examples.find((e) => sameValues(e.values, opValues))?.id ?? '') : '';
 
   const fuenteText = (r: Result) => {
+    if (r.source.synthetic && r.source.scenario) return r.source.scenario.sourceLabel;
     if (r.source.simulated && r.source.scenario) return `${r.source.scenario.sourceLabel} · escenario «${r.source.scenario.label}»`;
     const when = (r.source.at ?? new Date()).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
     return `${provider.name}, ${op?.label ?? ''}, ${when}`;
@@ -289,6 +341,9 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
             balance={balance}
             sessionCredits={sessionCredits}
             plan={plan}
+            dataMode={dataMode}
+            probe={probe}
+            onProbe={() => void probeConnection()}
           />,
           railSlot,
         )}
@@ -364,9 +419,9 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
                 </div>
               )}
 
-              {primaryFields.length > 0 && (
-                <div className="filter-grid catalog-grid">
-                  {primaryFields.map((p) => (
+              {requiredFields.length > 0 && (
+                <FormSection title="Obligatorios" showTitle={sectionCount > 1}>
+                  {requiredFields.map((p) => (
                     <FieldControl
                       key={p.name}
                       opId={op.id}
@@ -377,12 +432,12 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
                       onChange={(v) => setValue(p.name, v)}
                     />
                   ))}
-                </div>
+                </FormSection>
               )}
 
-              {showMore && (
-                <div className="filter-grid catalog-grid more" id="more-options">
-                  {moreFields.map((p) => (
+              {mainFields.length > 0 && (
+                <FormSection title="Principales" showTitle={sectionCount > 1}>
+                  {mainFields.map((p) => (
                     <FieldControl
                       key={p.name}
                       opId={op.id}
@@ -393,7 +448,29 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
                       onChange={(v) => setValue(p.name, v)}
                     />
                   ))}
-                </div>
+                </FormSection>
+              )}
+
+              {advancedFields.length > 0 && (
+                <details className="form-advanced" key={op.id} open={advancedActive > 0}>
+                  <summary>
+                    Avanzados ({advancedFields.length})
+                    {advancedActive > 0 && <span className="form-advanced-active"> · {advancedActive} con datos</span>}
+                  </summary>
+                  <div className="filter-grid catalog-grid">
+                    {advancedFields.map((p) => (
+                      <FieldControl
+                        key={p.name}
+                        opId={op.id}
+                        field={p}
+                        tag={null}
+                        value={opValues[p.name] ?? ''}
+                        error={validation?.fields[p.name]}
+                        onChange={(v) => setValue(p.name, v)}
+                      />
+                    ))}
+                  </div>
+                </details>
               )}
 
               {op.params.length === 0 && <p className="filter-note form-empty">Esta operación no necesita datos: solo ejecútala.</p>}
@@ -414,18 +491,6 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
               {op.params.length > 0 && (
                 <div className="filters-foot">
                   <span style={{ flex: 1 }} />
-                  {moreFields.length > 0 && (
-                    <button
-                      type="button"
-                      className="text-button"
-                      aria-expanded={showMore}
-                      aria-controls="more-options"
-                      onClick={() => setMoreFor(showMore ? null : op.id)}
-                    >
-                      <Sliders />
-                      {showMore ? 'Menos opciones' : `Más opciones${moreActive ? ` (${moreActive})` : ''}`}
-                    </button>
-                  )}
                   <button type="button" className="text-button" onClick={reset}>
                     <Reset />
                     Limpiar
@@ -440,14 +505,15 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
                 </button>
                 <span style={{ flex: 1 }} />
                 <div className="run">
-                  {simulated && (
+                  {dataMode === 'examples' && (
                     <ScenarioPicker scenarios={scenarios} value={scenario?.id ?? ''} onChange={(id) => setScenarioIds((all) => ({ ...all, [op.id]: id }))} />
                   )}
+                  {synthetic && <SyntheticLine count={syntheticPlan?.count ?? 0} disabled={spec === null || loading} onRegenerate={regenerate} />}
                   <div className="meter-col">
                     <div className={`meter${over ? ' over' : ''}`} id="live-off-note" aria-live="polite">
                       {simulated && (
                         <>
-                          <strong>Simulado:</strong> no consume créditos.{' '}
+                          <strong>{simulationMarker(synthetic)}:</strong> no consume créditos.{' '}
                         </>
                       )}
                       {liveDisabled ? (
@@ -503,8 +569,8 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
                   <button
                     type="button"
                     className="primary"
-                    onClick={run}
-                    disabled={loading || over || liveDisabled || (simulated && !scenario)}
+                    onClick={requestRun}
+                    disabled={loading || over || liveDisabled || (dataMode === 'examples' && !scenario) || (synthetic && spec === null)}
                     aria-describedby={liveDisabled ? 'live-off-note' : undefined}
                     title={liveDisabled ? `La búsqueda en vivo con ${provider.name} aún no está habilitada` : undefined}
                   >
@@ -527,7 +593,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
               <section className="state error" role="alert">
                 <h2>
                   La consulta no se completó{error.status ? ` (error ${error.status})` : ''}
-                  {error.simulated && <span className="sample-flag">Respuesta simulada</span>}
+                  {error.marker && <span className="sample-flag">{error.marker}</span>}
                 </h2>
                 <p>{error.message}</p>
                 {error.body !== undefined && error.body !== null && (
@@ -541,12 +607,20 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
 
             {!result && !error && (
               <section className="state">
-                {simulated ? (
+                {synthetic ? (
+                  <>
+                    <h2>Completa los datos y genera una muestra</h2>
+                    <p>
+                      Los datos son sintéticos: se inventan con la forma de la respuesta de {provider.name} y siguiendo lo que escribiste. No son datos reales ni gastan
+                      créditos.
+                    </p>
+                  </>
+                ) : simulated ? (
                   <>
                     <h2>Completa los datos, elige un escenario y ejecuta la consulta</h2>
                     <p>
-                      Los datos son simulados: cada escenario muestra lo que la documentación de {provider.name} dice que devuelve esta operación en esa situación. No
-                      gasta créditos.
+                      Los datos son ejemplos de la documentación: cada escenario muestra lo que la documentación de {provider.name} dice que devuelve esta operación en esa
+                      situación. No gasta créditos.
                     </p>
                   </>
                 ) : liveDisabled ? (
@@ -569,7 +643,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
                   <div>
                     <h2 id="result-title">
                       Resultado de la consulta
-                      {result.source.simulated && <span className="sample-flag">Respuesta simulada</span>}
+                      {result.source.simulated && <span className="sample-flag">{simulationMarker(result.source.synthetic)}</span>}
                     </h2>
                     <p className="meta">{recordsText(result.data)}</p>
                   </div>
@@ -604,7 +678,35 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, simul
       </main>
 
       {source && <SourceSheet source={source} onClose={() => setSource(null)} />}
+      {confirmOpen && op && (
+        <ConfirmRealDialog
+          summary={{
+            providerName: provider.name,
+            operation: op.label,
+            credits: bounds.max,
+            creditsText: bounds.max !== null ? creditsText(bounds.max) : null,
+            usd: bounds.max !== null ? money(bounds.max) : null,
+            balanceText: balance !== null ? creditsText(balance) : null,
+          }}
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={(skipFuture) => {
+            if (skipFuture) writeSkipConfirm(provider.id);
+            setConfirmOpen(false);
+            void run();
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/** One block of the form: a caption (when there is more than one block) and a grid of fields. */
+function FormSection({ title, showTitle, children }: { title: string; showTitle: boolean; children: ReactNode }) {
+  return (
+    <div className="form-section">
+      {showTitle && <h3 className="form-section-title">{title}</h3>}
+      <div className="filter-grid catalog-grid">{children}</div>
+    </div>
   );
 }
 
@@ -625,7 +727,7 @@ function CostLine({ result, plan }: { result: Result; plan: PricingPlan }) {
   const money = (credits: number) => (hasUsdPrice(plan) ? ` ≈ ${formatUsd(credits * usdPerCredit(plan))}` : '');
   const left = result.left !== null ? ` · Te quedan ${creditsText(result.left)}` : '';
   if (result.source.simulated) {
-    return <p className="cost-status">Respuesta simulada: no consumió créditos.</p>;
+    return <p className="cost-status">{simulationMarker(result.source.synthetic)}: no consumió créditos.</p>;
   }
   if (result.charged !== null) {
     return result.charged === 0 ? (
@@ -664,6 +766,7 @@ function FieldControl({ opId, field, tag, value, error, onChange }: FieldControl
   const notes = [field.required ? 'obligatorio' : tag, field.kind === 'list' ? 'una por línea' : null].filter(Boolean);
   const label = `${field.label}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`;
   const hint = field.description.split('\n')[0];
+  const help = paramHelp(field);
 
   if (field.kind === 'json' || field.kind === 'list') {
     return <AreaField id={id} field={field} label={label} value={value} error={error} onChange={onChange} />;
@@ -677,6 +780,7 @@ function FieldControl({ opId, field, tag, value, error, onChange }: FieldControl
     return (
       <div>
         <SingleCombo label={label} value={value} options={options} onChange={onChange} />
+        {help && <p className={`field-help${help.original ? ' original' : ''}`}>{help.text}</p>}
         {error && (
           <div className="param-error" role="alert">
             {error}
@@ -710,9 +814,14 @@ function FieldControl({ opId, field, tag, value, error, onChange }: FieldControl
         spellCheck={false}
         autoComplete="off"
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={[help ? `${id}-help` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined}
         onChange={(e) => onChange(e.target.value)}
       />
+      {help && (
+        <p className={`field-help${help.original ? ' original' : ''}`} id={`${id}-help`}>
+          {help.text}
+        </p>
+      )}
       {error && (
         <div className="param-error" id={`${id}-error`} role="alert">
           {error}
@@ -760,8 +869,9 @@ function AreaField({ id, field, label, value, error, onChange }: AreaFieldProps)
   const isJsonField = field.kind === 'json';
   const jsonError = isJsonField && left && value.trim() !== '' && !isJson(value) ? JSON_FORMAT_MESSAGE : undefined;
   const shown = error ?? jsonError;
-  const description = field.description.split('\n')[0].slice(0, 260);
-  const help = [description, field.itemOptions ? `Valores válidos: ${field.itemOptions.join(', ')}.` : ''].filter(Boolean).join(' ');
+  const base = paramHelp(field);
+  const options = field.itemOptions ? `Valores válidos: ${field.itemOptions.join(', ')}.` : '';
+  const help = base || options ? { text: [base?.text ?? '', options].filter(Boolean).join(' '), original: base?.original ?? false } : null;
   const describedBy = [help ? `${id}-help` : '', shown ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
   return (
     <div className="field field-wide">
@@ -780,8 +890,8 @@ function AreaField({ id, field, label, value, error, onChange }: AreaFieldProps)
         onBlur={() => setLeft(true)}
       />
       {help && (
-        <p className="field-help" id={`${id}-help`}>
-          {help}
+        <p className={`field-help${help.original ? ' original' : ''}`} id={`${id}-help`}>
+          {help.text}
         </p>
       )}
       {shown && (

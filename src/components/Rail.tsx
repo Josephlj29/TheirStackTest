@@ -1,9 +1,10 @@
 import type { CSSProperties } from 'react';
 import type { CreditBalance } from '../api/theirstack';
-import type { DataMode } from '../lib/dataMode';
+import { DATA_MODES, type DataMode } from '../lib/dataMode';
 import { PRESETS, type Mode } from '../lib/filters';
 import { formatCredits, type CatalogGroup, type Operation } from '../lib/openapiCatalog';
 import { formatUsd, usdPerCredit, type PricingPlan } from '../lib/pricing';
+import type { ProbeState } from '../lib/probe';
 import type { ProviderDefinition, ProviderId } from '../providers/types';
 
 // The rail has a fixed top (brand + provider switcher) and a slot. The active workspace fills
@@ -22,6 +23,12 @@ interface RailProps {
   realAvailable: boolean;
   onDataMode: (mode: DataMode) => void;
 }
+
+const DATA_NOTE: Record<DataMode, string> = {
+  examples: 'Respuestas de la documentación: no gastan créditos.',
+  synthetic: 'Registros inventados que siguen tus filtros: no gastan créditos.',
+  real: 'Consultas reales al proveedor: consumen créditos.',
+};
 
 export function Rail({ providers, active, onProvider, slotRef, dataMode, realAvailable, onDataMode }: RailProps) {
   return (
@@ -64,25 +71,25 @@ export function Rail({ providers, active, onProvider, slotRef, dataMode, realAva
         Datos
       </h2>
       <div className="modes data-modes" role="group" aria-labelledby="data-heading">
-        <button type="button" aria-pressed={dataMode === 'simulated'} onClick={() => onDataMode('simulated')}>
-          Simulados
-        </button>
-        <button
-          type="button"
-          aria-pressed={dataMode === 'real'}
-          disabled={!realAvailable}
-          aria-describedby={realAvailable ? undefined : 'data-note'}
-          onClick={() => onDataMode('real')}
-        >
-          Reales
-        </button>
+        {DATA_MODES.map((m) => {
+          const locked = m.id === 'real' && !realAvailable;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={dataMode === m.id}
+              disabled={locked}
+              aria-describedby={locked ? 'data-note' : undefined}
+              onClick={() => onDataMode(m.id)}
+            >
+              {m.label}
+            </button>
+          );
+        })}
       </div>
       <p className="provider-tagline data-note" id="data-note">
-        {realAvailable
-          ? dataMode === 'simulated'
-            ? 'Respuestas de la documentación: no gastan créditos.'
-            : 'Consultas reales al proveedor: consumen créditos.'
-          : `Disponible cuando el administrador habilite ${active.name}.`}
+        {DATA_NOTE[dataMode]}
+        {!realAvailable && ` «Reales» estará disponible cuando el administrador habilite ${active.name}.`}
       </p>
 
       <div className="rail-slot" ref={slotRef} />
@@ -101,9 +108,12 @@ interface TheirStackRailProps {
   plan: PricingPlan;
   onMode: (m: Mode) => void;
   onPreset: (code: string) => void;
+  dataMode: DataMode;
+  probe: ProbeState;
+  onProbe: () => void;
 }
 
-export function TheirStackRailBody({ mode, activePreset, credits, sessionCredits, plan, onMode, onPreset }: TheirStackRailProps) {
+export function TheirStackRailBody({ mode, activePreset, credits, sessionCredits, plan, onMode, onPreset, dataMode, probe, onProbe }: TheirStackRailProps) {
   const presets = PRESETS.filter((p) => p.mode === mode);
   const leftPct = credits ? (credits.credits_left / Math.max(credits.credits, 1)) * 100 : 0;
 
@@ -138,7 +148,7 @@ export function TheirStackRailBody({ mode, activePreset, credits, sessionCredits
         ))}
       </ul>
 
-      {(credits || sessionCredits > 0) && (
+      {(credits || sessionCredits > 0 || dataMode === 'real') && (
         <div className="rail-credits">
           {credits && (
             <>
@@ -155,9 +165,29 @@ export function TheirStackRailBody({ mode, activePreset, credits, sessionCredits
             </>
           )}
           {sessionCredits > 0 && <SessionLine credits={sessionCredits} plan={plan} />}
+          {dataMode === 'real' && <ProbeBlock state={probe} onProbe={onProbe} />}
         </div>
       )}
     </>
+  );
+}
+
+/** "Probar conexión (gratis)": reads the free balance endpoint, so it proves the key works without spending credits. */
+function ProbeBlock({ state, onProbe }: { state: ProbeState; onProbe: () => void }) {
+  return (
+    <div className="probe">
+      <button type="button" className="text-button" disabled={state.status === 'checking'} onClick={onProbe}>
+        {state.status === 'checking' ? 'Probando…' : 'Probar conexión (gratis)'}
+      </button>
+      {state.status === 'ok' && (
+        <p role="status">Conexión correcta{state.balance !== null ? ` · saldo ${formatCredits(state.balance)} créditos` : ''}</p>
+      )}
+      {state.status === 'error' && (
+        <p role="alert" className="probe-error">
+          {state.message}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -184,6 +214,9 @@ interface CatalogRailProps {
   balance: number | null;
   sessionCredits: number;
   plan: PricingPlan;
+  dataMode: DataMode;
+  probe: ProbeState;
+  onProbe: () => void;
 }
 
 function costTag(op: Operation): string | null {
@@ -191,7 +224,7 @@ function costTag(op: Operation): string | null {
   return `${formatCredits(op.costCredits)} cr.${op.perResult ? '/res.' : ''}`;
 }
 
-export function CatalogRailBody({ status, groups, selectedId, onSelect, onRetry, balance, sessionCredits, plan }: CatalogRailProps) {
+export function CatalogRailBody({ status, groups, selectedId, onSelect, onRetry, balance, sessionCredits, plan, dataMode, probe, onProbe }: CatalogRailProps) {
   return (
     <>
       {status === 'loading' && (
@@ -245,7 +278,7 @@ export function CatalogRailBody({ status, groups, selectedId, onSelect, onRetry,
           </section>
         ))}
 
-      {(balance !== null || sessionCredits > 0) && (
+      {(balance !== null || sessionCredits > 0 || dataMode === 'real') && (
         <div className="rail-credits">
           {balance !== null && (
             <div className="figure-number">
@@ -253,6 +286,7 @@ export function CatalogRailBody({ status, groups, selectedId, onSelect, onRetry,
             </div>
           )}
           {sessionCredits > 0 && <SessionLine credits={sessionCredits} plan={plan} />}
+          {dataMode === 'real' && <ProbeBlock state={probe} onProbe={onProbe} />}
         </div>
       )}
     </>
