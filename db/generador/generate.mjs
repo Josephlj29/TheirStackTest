@@ -1,5 +1,5 @@
 // Generates the DDL part of the Supabase (PostgreSQL) script from model.mjs.
-// Usage: node generate.mjs <functions.sql> [<functions_perfil.sql> ...] <output.sql>
+// Usage: node generate.mjs <functions.sql> [<functions_perfil.sql> <functions_lote.sql> ...] <output.sql>
 import { readFileSync, writeFileSync } from 'node:fs';
 import { SCHEMA, SEEDS, TABLES } from './model.mjs';
 import { TAB, q, t, lit, tableDdl, indexDdl, commentDdl, seedDdl, securityDdl } from './ddl.mjs';
@@ -17,17 +17,20 @@ const today = '2026-11-27';
 push(
   '/*',
   `${TAB}Base de Datos: Supabase - proyecto de pruebas Integra Scraping Test (PostgreSQL)`,
-  `${TAB}Objeto: esquema ${SCHEMA} (${TABLES.length} tablas, 1 vista, funciones de carga, procesamiento y lectura)`,
+  `${TAB}Objeto: esquema ${SCHEMA} (${TABLES.length} tablas, 2 vistas, funciones de carga, procesamiento y lectura)`,
   `${TAB}Tipo de Cambio: CREATE SCHEMA / CREATE TABLE / CREATE VIEW / CREATE FUNCTION - Modelo nuevo`,
   `${TAB}Autor: Joseph Llanque`,
   `${TAB}Fecha: ${today}`,
   `${TAB}Requerimiento: Integra Scraping Test - Almacenamiento temporal de datos de TheirStack, EnrichLayer y Crustdata`,
   `${TAB}Modificado por: Joseph Llanque - 2026-11-30 - Se agrega el modulo de perfiles de personas y empresas (EnrichLayer y Crustdata).`,
+  `${TAB}Modificado por: Joseph Llanque - 2026-12-01 - Se agrega el modulo de lotes de enriquecimiento de perfiles (T_LoteEnriquecimiento*, catalogos y funciones SP_LoteEnriquecimiento*).`,
   `${TAB}Descripcion: Guarda cada consulta a TheirStack, EnrichLayer o Crustdata en dos capas. Capa cruda: T_Consulta con la`,
   `${TAB}${TAB}solicitud y la respuesta JSON completas (nada se pierde y se puede reprocesar sin gastar creditos).`,
   `${TAB}${TAB}Capa normalizada: ofertas, empresas, ubicaciones, palabras clave, personas y catalogos, mas las`,
   `${TAB}${TAB}tablas puente que registran que trajo cada consulta y las metricas de ese momento. Los perfiles de`,
-  `${TAB}${TAB}personas y empresas de EnrichLayer y Crustdata se normalizan en T_PerfilPersona y T_PerfilEmpresa.`,
+  `${TAB}${TAB}personas y empresas de EnrichLayer y Crustdata se normalizan en T_PerfilPersona y T_PerfilEmpresa. Los lotes de`,
+  `${TAB}${TAB}enriquecimiento (T_LoteEnriquecimiento y sus registros, intentos y resultados) guardan la cascada por proveedor`,
+  `${TAB}${TAB}sin celulares, correos ni nombres de los leads.`,
   '',
   `${TAB}Uso:`,
   `${TAB}${TAB}1. SELECT * FROM ${SCHEMA}."SP_ConsultaRegistrar"(...)  -> guarda la capa cruda y devuelve el Id.`,
@@ -36,7 +39,7 @@ push(
   `${TAB}${TAB}del JSON van en minusculas: p_codigoconsultatipo, p_cuerposolicitud, p_idconsulta, p_usuario, etc.`,
   `${TAB}${TAB}(PostgreSQL guarda en minusculas los nombres de parametros declarados sin comillas).`,
   '',
-  `${TAB}Este archivo se genera con db/generador (node generate.mjs functions.sql functions_perfil.sql <salida>); no editarlo a mano.`,
+  `${TAB}Este archivo se genera con db/generador (node generate.mjs functions.sql functions_perfil.sql functions_lote.sql <salida>); no editarlo a mano.`,
   '',
   `${TAB}Adaptacion del estandar BSG (SQL Server) a PostgreSQL:`,
   `${TAB}${TAB}- [schema].[T_Tabla] -> ${SCHEMA}."T_Tabla". Los nombres PascalCase van SIEMPRE entre comillas dobles.`,

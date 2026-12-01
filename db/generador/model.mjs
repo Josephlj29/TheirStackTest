@@ -530,6 +530,23 @@ export const SEEDS = {
     { Codigo: 'crustdata.persona', Nombre: 'Perfil de persona (Crustdata)', Endpoint: '/person/enrich', IdProveedor: ref('T_Proveedor', 'Codigo', 'crustdata') },
     { Codigo: 'crustdata.empresa', Nombre: 'Perfil de empresa (Crustdata)', Endpoint: '/company/enrich', IdProveedor: ref('T_Proveedor', 'Codigo', 'crustdata') },
   ],
+  T_LoteEnriquecimientoEstado: [
+    ['borrador', 'Borrador'], ['en_ejecucion', 'En ejecucion'], ['pausado', 'Pausado'], ['completado', 'Completado'], ['cancelado', 'Cancelado'],
+  ],
+  T_EnriquecimientoMetodo: [
+    { Codigo: 'celular', Nombre: 'Busqueda por celular', Posicion: 1 },
+    { Codigo: 'email', Nombre: 'Busqueda por email', Posicion: 2 },
+    { Codigo: 'nombre_empresa', Nombre: 'Busqueda por nombre y empresa', Posicion: 3 },
+    { Codigo: 'nombre_pais', Nombre: 'Busqueda por nombre y pais', Posicion: 4 },
+    { Codigo: 'perfil', Nombre: 'Obtencion del perfil completo', Posicion: 5 },
+  ],
+  T_EnriquecimientoResultado: [
+    { Codigo: 'encontrado', Nombre: 'Encontrado', EsCoincidencia: true },
+    { Codigo: 'requiere_revision', Nombre: 'Requiere revision', EsCoincidencia: true },
+    { Codigo: 'no_encontrado', Nombre: 'No encontrado', EsCoincidencia: false },
+    { Codigo: 'error', Nombre: 'Error', EsCoincidencia: false },
+    { Codigo: 'omitido', Nombre: 'Omitido', EsCoincidencia: false },
+  ],
   T_PuestoNivel: [
     ['junior', 'Junior'], ['mid_level', 'Semi senior'], ['senior', 'Senior'], ['staff', 'Staff / Lider'], ['c_level', 'Gerencia (C-level)'],
   ],
@@ -806,12 +823,131 @@ export const TABLES_PERFIL = [
   },
 ];
 
+
+// ---------------- Lotes de enriquecimiento de perfiles (cascada por proveedor) ----------------
+/** Tablas del modulo de lotes. Dependen de T_Proveedor, T_Pais, T_Consulta y T_PerfilPersona; el script completo las agrega al final. */
+export const TABLES_LOTE = [
+  // ---- Catalogos
+  {
+    name: 'T_LoteEnriquecimientoEstado',
+    comment: 'Catalogo de estados de un lote de enriquecimiento de perfiles.',
+    columns: [
+      c('Codigo', 'varchar(20)', false, 'Codigo del estado: borrador, en_ejecucion, pausado, completado o cancelado.'),
+      c('Nombre', 'varchar(100)', false, 'Nombre del estado en espanol.'),
+    ],
+    uniques: [['Codigo']],
+  },
+  {
+    name: 'T_EnriquecimientoMetodo',
+    comment: 'Catalogo de metodos con que se busca o se obtiene el perfil de un lead: celular, email, nombre y empresa, nombre y pais, o perfil completo.',
+    columns: [
+      c('Codigo', 'varchar(20)', false, 'Codigo del metodo: celular, email, nombre_empresa, nombre_pais o perfil.'),
+      c('Nombre', 'varchar(100)', false, 'Nombre del metodo en espanol.'),
+      c('Posicion', 'integer', false, 'Orden del metodo en la cascada por defecto (1 se intenta primero).'),
+    ],
+    uniques: [['Codigo']],
+  },
+  {
+    name: 'T_EnriquecimientoResultado',
+    comment: 'Catalogo de resultados de un intento de enriquecimiento: encontrado, requiere revision, no encontrado, error u omitido.',
+    columns: [
+      c('Codigo', 'varchar(20)', false, 'Codigo del resultado: encontrado, requiere_revision, no_encontrado, error u omitido.'),
+      c('Nombre', 'varchar(100)', false, 'Nombre del resultado en espanol.'),
+      c('EsCoincidencia', 'boolean', false, 'Indica si el resultado implica que el proveedor devolvio al menos un candidato (encontrado o requiere revision).'),
+    ],
+    uniques: [['Codigo']],
+  },
+  {
+    name: 'T_LoteEnriquecimientoSegmento',
+    comment: 'Catalogo de segmentos (etiquetas del archivo de leads, por ejemplo la etapa o el producto) con que se agrupan los registros de un lote.',
+    columns: [c('Nombre', 'varchar(60)', false, 'Etiqueta del segmento tal como viene en la muestra cargada.')],
+    uniques: [['Nombre']],
+  },
+
+  // ---- Lote y registros
+  {
+    name: 'T_LoteEnriquecimiento',
+    comment: 'Lote de enriquecimiento de perfiles: un grupo de leads de Integra que se busca en EnrichLayer y Crustdata con una cascada de metodos. No guarda celulares, correos ni nombres de los leads.',
+    columns: [
+      c('Nombre', 'varchar(80)', false, 'Nombre del lote que escribe la persona que lo ejecuta.'),
+      c('IdLoteEnriquecimientoEstado', 'integer', false, 'Estado del lote. Es clave foranea de T_LoteEnriquecimientoEstado.', 'T_LoteEnriquecimientoEstado'),
+      c('EsSimulacion', 'boolean', false, 'Indica si el lote se ejecuto en simulacion (sin llamar a los proveedores ni gastar creditos).'),
+      c('RegistroCantidad', 'integer', false, 'Cantidad de registros (leads) que quedaron guardados en el lote.', null, '0'),
+      c('ConfiguracionJson', 'jsonb', false, 'Configuracion con que se ejecuto el lote (modo, proveedores, metodos, topes de creditos). No contiene datos de los leads.', null, "'{}'::jsonb"),
+      c('FechaInicio', 'timestamptz', true, 'Fecha en que el lote paso a ejecucion por primera vez; nula mientras sea borrador.'),
+      c('FechaFin', 'timestamptz', true, 'Fecha en que el lote se completo o se cancelo; nula mientras no termine.'),
+    ],
+    uniques: [],
+  },
+  {
+    name: 'T_LoteEnriquecimientoRegistro',
+    comment: 'Lead de un lote de enriquecimiento. Guarda solo la clave de Integra y banderas de que datos tenia el lead; nunca celular, correo ni nombre.',
+    columns: [
+      c('IdLoteEnriquecimiento', 'integer', false, 'Lote al que pertenece el registro. Es clave foranea de T_LoteEnriquecimiento.', 'T_LoteEnriquecimiento'),
+      c('IdOportunidad', 'integer', false, 'Id de la oportunidad en Integra (T_Oportunidad de SQL Server). No es clave foranea: la base de Integra es otra.'),
+      c('IdAlumno', 'integer', true, 'Id del alumno en Integra (T_Alumno de SQL Server), si el lead tiene alumno. No es clave foranea.'),
+      c('IdPais', 'integer', true, 'Pais del lead. Es clave foranea de T_Pais; nulo si el lead no tiene pais.', 'T_Pais'),
+      c('PaisCodigo', 'varchar(2)', true, 'Codigo ISO2 del pais del lead tal como llego (PE, CO o MX).'),
+      c('IdLoteEnriquecimientoSegmento', 'integer', true, 'Segmento del lead. Es clave foranea de T_LoteEnriquecimientoSegmento; nulo si no tiene.', 'T_LoteEnriquecimientoSegmento'),
+      c('Posicion', 'integer', false, 'Posicion del lead dentro del archivo cargado (empieza en 1).'),
+      c('TieneCelular', 'boolean', false, 'Indica si el lead tenia celular (el numero no se guarda).', null, 'false'),
+      c('TieneEmail', 'boolean', false, 'Indica si el lead tenia correo (el correo no se guarda).', null, 'false'),
+      c('TieneNombre', 'boolean', false, 'Indica si el lead tenia nombre y apellido (no se guardan).', null, 'false'),
+      c('TieneEmpresa', 'boolean', false, 'Indica si el lead tenia empresa (no se guarda).', null, 'false'),
+    ],
+    uniques: [['IdLoteEnriquecimiento', 'IdOportunidad']],
+  },
+
+  // ---- Intentos y resultado final
+  {
+    name: 'T_LoteEnriquecimientoIntento',
+    comment: 'Cada llamada de la cascada a un proveedor para un registro del lote: metodo, resultado, credito gastado, duracion y la consulta y el perfil que produjo.',
+    columns: [
+      c('IdLoteEnriquecimientoRegistro', 'integer', false, 'Registro del lote. Es clave foranea de T_LoteEnriquecimientoRegistro.', 'T_LoteEnriquecimientoRegistro'),
+      c('IdProveedor', 'integer', false, 'Proveedor consultado. Es clave foranea de T_Proveedor.', 'T_Proveedor'),
+      c('IdEnriquecimientoMetodo', 'integer', false, 'Metodo usado. Es clave foranea de T_EnriquecimientoMetodo.', 'T_EnriquecimientoMetodo'),
+      c('IdEnriquecimientoResultado', 'integer', false, 'Resultado del intento. Es clave foranea de T_EnriquecimientoResultado.', 'T_EnriquecimientoResultado'),
+      c('Posicion', 'integer', false, 'Orden del intento dentro de la cascada del registro (empieza en 1).'),
+      c('CandidatoCantidad', 'integer', false, 'Cantidad de candidatos que devolvio el proveedor.', null, '0'),
+      c('Confianza', 'numeric(12,4)', true, 'Puntaje de confianza del mejor candidato, cuando el proveedor lo informa.'),
+      c('CreditoUsado', 'numeric(12,4)', false, 'Creditos gastados por el intento.', null, '0'),
+      c('EsCreditoEstimado', 'boolean', false, 'Indica si el credito es una estimacion (el proveedor no informo el gasto real).', null, 'false'),
+      c('DuracionMs', 'integer', true, 'Duracion de la llamada en milisegundos.'),
+      c('CodigoHttp', 'integer', true, 'Codigo HTTP de la respuesta del proveedor.'),
+      c('ErrorTexto', 'varchar(300)', true, 'Mensaje de error ya enmascarado (sin correos ni numeros).'),
+      c('IdConsulta', 'integer', true, 'Consulta cruda que guardo la respuesta del proveedor. Es clave foranea de T_Consulta; nula si no se guardo.', 'T_Consulta'),
+      c('IdPerfilPersona', 'integer', true, 'Perfil de persona que produjo la consulta (primer perfil de T_ConsultaPerfilPersona). Es clave foranea de T_PerfilPersona.', 'T_PerfilPersona'),
+      c('UrlPerfil', 'varchar(500)', true, 'Url publica del perfil encontrado.'),
+      c('FechaIntento', 'timestamptz', false, 'Fecha y hora en que se registro el intento.', null, 'now()'),
+    ],
+    uniques: [],
+  },
+  {
+    name: 'T_LoteEnriquecimientoResultado',
+    comment: 'Resultado final de cada registro del lote por proveedor (una fila por registro y proveedor), incluida la revision manual.',
+    columns: [
+      c('IdLoteEnriquecimientoRegistro', 'integer', false, 'Registro del lote. Es clave foranea de T_LoteEnriquecimientoRegistro.', 'T_LoteEnriquecimientoRegistro'),
+      c('IdProveedor', 'integer', false, 'Proveedor del resultado. Es clave foranea de T_Proveedor.', 'T_Proveedor'),
+      c('IdEnriquecimientoResultado', 'integer', false, 'Resultado final. Es clave foranea de T_EnriquecimientoResultado.', 'T_EnriquecimientoResultado'),
+      c('IdEnriquecimientoMetodo', 'integer', true, 'Metodo con que se obtuvo el resultado. Es clave foranea de T_EnriquecimientoMetodo; nulo si no hubo coincidencia.', 'T_EnriquecimientoMetodo'),
+      c('Confianza', 'numeric(12,4)', true, 'Puntaje de confianza del resultado, cuando el proveedor lo informa.'),
+      c('CreditoUsado', 'numeric(12,4)', false, 'Creditos gastados por el proveedor en este registro.', null, '0'),
+      c('IdConsulta', 'integer', true, 'Consulta cruda del perfil elegido. Es clave foranea de T_Consulta; nula si no se guardo.', 'T_Consulta'),
+      c('IdPerfilPersona', 'integer', true, 'Perfil de persona elegido. Es clave foranea de T_PerfilPersona.', 'T_PerfilPersona'),
+      c('UrlPerfil', 'varchar(500)', true, 'Url publica del perfil elegido.'),
+      c('EsRevisadoManual', 'boolean', false, 'Indica si una persona reviso y decidio el resultado.', null, 'false'),
+    ],
+    uniques: [['IdLoteEnriquecimientoRegistro', 'IdProveedor']],
+  },
+];
+
 /** Orden de creacion del script completo: T_Proveedor primero (T_ConsultaTipo lo referencia), luego el modelo base y el modulo de perfiles. */
-export const TABLES = [PROVEEDOR, ...TABLES_BASE, ...TABLES_PERFIL.filter((x) => x !== PROVEEDOR)];
+export const TABLES = [PROVEEDOR, ...TABLES_BASE, ...TABLES_PERFIL.filter((x) => x !== PROVEEDOR), ...TABLES_LOTE];
 
 /** Indices adicionales (no de clave foranea) por tabla nueva. */
 export const EXTRA_INDEXES = [
   ['T_PerfilPersona', 'NombreCompleto'],
   ['T_PerfilEmpresa', 'Dominio'],
   ['T_PerfilPersonaExperiencia', 'EmpresaIdExterno'],
+  ['T_LoteEnriquecimientoRegistro', 'IdOportunidad'],
 ];
