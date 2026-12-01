@@ -2,6 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { containsContactData, sanitizeEstado, sanitizeIntento, sanitizeRegistros, sanitizeResultado, toIntentoRpc, toResultadoRpc } from './src/lib/batch/wire';
 import { redactContact, redactParams } from './src/lib/redact';
 
 interface StorageConfig {
@@ -92,6 +93,173 @@ function historyItem(row: Record<string, unknown>) {
   };
 }
 
+/** Days of lotes the list reaches back. */
+const LOTE_DIAS = 180;
+
+const asText = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
+const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+function loteItem(row: Record<string, unknown>) {
+  return {
+    idLote: Number(row.IdLoteEnriquecimiento),
+    nombre: String(row.Nombre ?? ''),
+    estado: String(row.CodigoEstado ?? ''),
+    esSimulacion: row.EsSimulacion === true,
+    registros: Number(row.RegistroCantidad ?? 0),
+    fechaCreacion: String(row.FechaCreacion ?? ''),
+    fechaInicio: asText(row.FechaInicio),
+    fechaFin: asText(row.FechaFin),
+  };
+}
+
+/** Reads one lote with its records, final results and attempts. */
+async function readLote(cfg: StorageConfig, id: number) {
+  const [head] = await callRpcRows(cfg, 'SP_LoteEnriquecimientoObtener', { p_idloteenriquecimiento: id });
+  if (!head) return null;
+  const [registros, resultados, intentos] = await Promise.all([
+    callRpcRows(cfg, 'SP_LoteEnriquecimientoRegistroListar', { p_idloteenriquecimiento: id }),
+    callRpcRows(cfg, 'SP_LoteEnriquecimientoResultadoListar', { p_idloteenriquecimiento: id }),
+    callRpcRows(cfg, 'SP_LoteEnriquecimientoIntentoListar', { p_idloteenriquecimiento: id }),
+  ]);
+  return {
+    lote: { ...loteItem(head), configuracion: parseJsonColumn(head.ConfiguracionJson) },
+    registros: registros
+      .map((r) => ({
+        idRegistro: Number(r.IdLoteEnriquecimientoRegistro),
+        idOportunidad: Number(r.IdOportunidad),
+        idAlumno: numOrNull(r.IdAlumno),
+        pais: asText(r.PaisCodigo),
+        segmento: asText(r.Segmento),
+        posicion: Number(r.Posicion),
+        tieneCelular: r.TieneCelular === true,
+        tieneEmail: r.TieneEmail === true,
+        tieneNombre: r.TieneNombre === true,
+        tieneEmpresa: r.TieneEmpresa === true,
+      }))
+      .sort((a, b) => a.posicion - b.posicion),
+    resultados: resultados.map((r) => ({
+      idRegistro: Number(r.IdLoteEnriquecimientoRegistro),
+      proveedor: String(r.CodigoProveedor ?? ''),
+      resultado: String(r.CodigoResultado ?? ''),
+      metodo: asText(r.CodigoMetodo),
+      confianza: numOrNull(r.Confianza),
+      credito: Number(r.CreditoUsado ?? 0),
+      idConsulta: numOrNull(r.IdConsulta),
+      urlPerfil: asText(r.UrlPerfil),
+      esRevisadoManual: r.EsRevisadoManual === true,
+    })),
+    intentos: intentos
+      .map((r) => ({
+        idIntento: Number(r.IdLoteEnriquecimientoIntento),
+        idRegistro: Number(r.IdLoteEnriquecimientoRegistro),
+        proveedor: String(r.CodigoProveedor ?? ''),
+        metodo: String(r.CodigoMetodo ?? ''),
+        resultado: String(r.CodigoResultado ?? ''),
+        posicion: Number(r.Posicion ?? 0),
+        candidatos: Number(r.CandidatoCantidad ?? 0),
+        confianza: numOrNull(r.Confianza),
+        credito: Number(r.CreditoUsado ?? 0),
+        esCreditoEstimado: r.EsCreditoEstimado === true,
+        duracionMs: numOrNull(r.DuracionMs),
+        codigoHttp: numOrNull(r.CodigoHttp),
+        errorTexto: asText(r.ErrorTexto),
+        idConsulta: numOrNull(r.IdConsulta),
+        urlPerfil: asText(r.UrlPerfil),
+        fecha: String(r.FechaIntento ?? ''),
+      }))
+      .sort((a, b) => Date.parse(a.fecha) - Date.parse(b.fecha) || a.posicion - b.posicion),
+  };
+}
+
+/**
+ * Routes of the lotes of profile enrichment: GET /__lote (list), GET /__lote/:id, POST /__lote (register),
+ * POST /__lote/intento, /resultado and /estado. Only the Integra key, flags, country and segment are stored:
+ * anything that looks like contact data is refused or masked here, whatever the client sent.
+ */
+async function handleLote(cfg: StorageConfig | null, req: IncomingMessage, res: ServerResponse) {
+  if (!cfg) return sendJson(res, 503, { ok: false, error: 'not_configured' });
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+
+  if (req.method === 'GET') {
+    const idMatch = /^\/(\d+)$/.exec(path);
+    try {
+      if (path === '/') {
+        const rows = await callRpcRows(cfg, 'SP_LoteEnriquecimientoListar', { p_fechadesde: new Date(Date.now() - LOTE_DIAS * 86_400_000).toISOString() });
+        const items = rows.map(loteItem).sort((a, b) => Date.parse(b.fechaCreacion) - Date.parse(a.fechaCreacion));
+        return sendJson(res, 200, { ok: true, items });
+      }
+      if (idMatch) {
+        const detail = await readLote(cfg, Number(idMatch[1]));
+        return detail ? sendJson(res, 200, { ok: true, ...detail }) : sendJson(res, 404, { ok: false, error: 'not_found' });
+      }
+      return sendJson(res, 404, { ok: false, error: 'not_found' });
+    } catch (e) {
+      console.error('[lote]', e instanceof Error ? e.message : e);
+      return sendJson(res, 200, { ok: false, error: 'read_failed' });
+    }
+  }
+
+  if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' });
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(await readBody(req));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('not an object');
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return sendJson(res, 400, { ok: false, error: 'invalid_json' });
+  }
+  const invalid = () => sendJson(res, 400, { ok: false, error: 'invalid_input' });
+
+  try {
+    if (path === '/') {
+      const nombre = typeof body.nombre === 'string' ? body.nombre.trim() : '';
+      const registros = sanitizeRegistros(body.registros);
+      const config = body.configuracion;
+      if (nombre === '' || nombre.length > 80 || /[^\s@]+@[^\s@]+\.[^\s@]{2,}/.test(nombre)) return invalid();
+      if (!registros || registros.length === 0 || typeof body.esSimulacion !== 'boolean') return invalid();
+      if (typeof config !== 'object' || config === null || Array.isArray(config) || containsContactData(config)) return invalid();
+      const rows = await callRpcRows(cfg, 'SP_LoteEnriquecimientoRegistrar', {
+        p_nombre: nombre,
+        p_essimulacion: body.esSimulacion,
+        p_configuracionjson: config,
+        p_registrosjson: registros,
+        p_usuario: cfg.user,
+      });
+      const idLote = Number(rows[0]?.IdLoteEnriquecimiento);
+      if (!Number.isFinite(idLote)) throw new Error('SP_LoteEnriquecimientoRegistrar returned no IdLoteEnriquecimiento');
+      return sendJson(res, 200, {
+        ok: true,
+        idLote,
+        registros: rows.map((r) => ({ idRegistro: Number(r.IdLoteEnriquecimientoRegistro), idOportunidad: Number(r.IdOportunidad), posicion: Number(r.Posicion) })),
+      });
+    }
+    if (path === '/intento') {
+      const clean = sanitizeIntento(body);
+      if (!clean) return invalid();
+      const row = await callRpc(cfg, 'SP_LoteEnriquecimientoIntentoRegistrar', toIntentoRpc(clean, cfg.user));
+      return sendJson(res, 200, { ok: true, idIntento: Number(row.IdLoteEnriquecimientoIntento) });
+    }
+    if (path === '/resultado') {
+      const clean = sanitizeResultado(body);
+      if (!clean) return invalid();
+      const row = await callRpc(cfg, 'SP_LoteEnriquecimientoResultadoRegistrar', toResultadoRpc(clean, cfg.user));
+      return sendJson(res, 200, { ok: true, idResultado: Number(row.IdLoteEnriquecimientoResultado) });
+    }
+    if (path === '/estado') {
+      const clean = sanitizeEstado(body);
+      if (!clean) return invalid();
+      await callRpc(cfg, 'SP_LoteEnriquecimientoEstadoActualizar', { p_idloteenriquecimiento: clean.idLote, p_codigoestado: clean.estado, p_usuario: cfg.user });
+      return sendJson(res, 200, { ok: true });
+    }
+    return sendJson(res, 404, { ok: false, error: 'not_found' });
+  } catch (e) {
+    console.error('[lote]', e instanceof Error ? e.message : e);
+    return sendJson(res, 200, { ok: false, error: 'save_failed' });
+  }
+}
+
 /** Saves live answers to the test database and lists them back. The secret key never leaves this process. */
 function storagePlugin(cfg: StorageConfig | null): Plugin {
   return {
@@ -135,6 +303,8 @@ function storagePlugin(cfg: StorageConfig | null): Plugin {
           return sendJson(res, 200, { ok: false, error: 'read_failed' });
         }
       });
+
+      server.middlewares.use('/__lote', (req, res) => void handleLote(cfg, req, res));
 
       server.middlewares.use('/__guardar', async (req, res) => {
         if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' });

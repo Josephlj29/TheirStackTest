@@ -5,6 +5,7 @@ Submódulo de prueba de Integra, el sistema interno de BSG Institute, para evalu
 - **TheirStack**: ofertas (`POST /v1/jobs/search`) y empresas (`POST /v1/companies/search`), con filtros, presets, gráficos y guardado en la base de pruebas.
 - **EnrichLayer**: enriquecimiento de empresas, personas, ofertas e instituciones educativas (29 operaciones `GET`, leídas de su OpenAPI).
 - **Crustdata**: datos B2B de empresas, personas, ofertas de empleo, publicaciones y la web (17 operaciones síncronas, casi todas `POST` con cuerpo JSON y casos de ejemplo listos).
+- **Lotes**: enriquecimiento de perfiles de una muestra de leads de Integra con EnrichLayer y Crustdata (cascada celular, email, nombre con empresa, nombre con país), con simulación, tope de créditos, revisión manual y exportación (ver «Lotes de enriquecimiento de perfiles»).
 
 No rastrea sitios web directamente; consulta la API de cada proveedor.
 
@@ -124,6 +125,70 @@ Un proveedor de catálogo no necesita código de interfaz propio: las operacione
 - **Ficha (modal)**: clic en una fila para ver la clasificación de la oferta o empresa y su JSON individual.
 - **Datos de ejemplo**: el escenario «Muestra sintética para probar la interfaz» de TheirStack (modo Simulados) carga registros **sintéticos** (empresas ficticias) para recorrer la interfaz sin gastar créditos.
 
+## Lotes de enriquecimiento de perfiles
+
+El área **Lotes** (selector «Explorar | Lotes» en la parte de arriba del riel) prueba el **enriquecimiento de perfiles** con una muestra de leads de Integra (Perú, Colombia y México): para cada lead y cada proveedor se busca a la persona con una **cascada** (celular, email, nombre con empresa, nombre con país), se detiene en el primer acierto confiable, se trae el perfil y se compara cuántos encontró cada proveedor, cuánto costó y qué tan completo vino. **TheirStack no ofrece datos de personas**, por eso no participa (la interfaz lo dice en una línea). El área «Explorar» sigue igual. La elección del área se guarda en `localStorage` (`integra-scraping-test:area`).
+
+### Flujo (cuatro pasos)
+
+1. **Muestra** (`SampleStep`, `lib/batch/sample.ts`): subir un `.csv` o pegar las filas copiadas de Excel. El separador (`,` `;` tabulación), las comillas, el BOM y los saltos CRLF se detectan solos; el archivo en Windows-1252 de Excel también se lee. Los títulos se reconocen sin importar mayúsculas ni tildes y con alias: `IdOportunidad` (obligatoria, entero), `IdAlumno`, `Nombres` (o `Nombre1` + `Nombre2`), `ApellidoPaterno`, `ApellidoMaterno` (o `Apellidos`), `Celular`, `Email` (o `Email1`), `Pais` (ISO2, nombre o prefijo 51/57/52; también `IdCodigoPais`), `Empresa`, `Cargo`, `Segmento`. «Descargar plantilla» baja un CSV con los títulos y una fila ficticia; «Cargar muestra de prueba» genera 20 leads ficticios (correos `.example`, celulares `+51 900 000 0xx`) de los tres países y tres segmentos. Se normaliza (`lib/batch/normalize.ts`): celular a E.164 con el prefijo del país (PE: 9 dígitos que empiezan con 9; CO: 10 que empiezan con 3; MX: 10), email en minúsculas y validado, nombres en formato título para mostrar. El resumen cuenta filas leídas, válidas, rechazadas (sin llave o sin con qué buscar, con su motivo), repetidas (se queda la primera) y avisos, la cobertura (celular, email, nombre, empresa) y la distribución por país y segmento. La vista previa muestra celulares y emails **ocultos** (`+51 9•• ••• •12`, `j•••@dominio.com`) hasta pulsar «Mostrar datos».
+2. **Configuración** (`ConfigStep`, `lib/batch/config.ts`): proveedores a usar, métodos activos en su orden fijo, «Traer el perfil completo al encontrar» (por proveedor, activo por defecto), candidatos máximos en la búsqueda por nombre (3), tope de créditos por proveedor (obligatorio en real; por defecto el menor entre el saldo y 50), tamaño del piloto («Primeros 10», «Toda la muestra» u otro número), solicitudes por minuto por proveedor (EnrichLayer 2, Crustdata 5) y el modo: **Simulación** (por defecto) o **Real** (solo si `/__key-status` dice que el proveedor tiene clave). Debajo, el **costo y tiempo estimados** (`lib/batch/estimate.ts`): créditos mínimo y máximo, ≈ US$ con el plan de referencia del proveedor cuando tiene precio publicado, solicitudes, duración según las solicitudes por minuto y, en real, el saldo vivo (lectura gratuita) con un veredicto «Alcanza / Puede no alcanzar / No alcanza». El **mínimo** supone que el primer método aplicable acierta con todos; el **máximo**, que todos los métodos corren y cobran con todos (es una cota). Una ejecución real abre antes la confirmación de siempre con esos números.
+3. **Ejecución** (`RunStep`, `useBatchRun`): avance por proveedor, encontrados por método, revisión, no encontrados, errores y omitidos, créditos usados contra el tope, tiempo transcurrido y restante, un registro de las últimas consultas (celulares y emails ocultos, nombres solo con iniciales) y Pausar / Reanudar / Cancelar.
+4. **Resultados** (`ResultsStep`, `lib/batch/report.ts`): gráficos de coincidencia por proveedor, método, país y segmento; créditos y créditos por perfil encontrado; resultado de cada búsqueda; completitud de los perfiles encontrados (titular, cargo actual, experiencia, educación, habilidades, ubicación); una tabla con una fila por lead y un grupo de columnas por proveedor (clic en la fila: cada intento y «Ver perfil», que abre la clasificación de siempre); la **cola de revisión** y la exportación a CSV.
+
+### La cascada de cada proveedor
+
+Los costos y formas salen de los OpenAPI de cada proveedor; las opciones para **no pagar cuando no hay coincidencia** se piden siempre.
+
+| Proveedor | Método | Llamada | Costo y opción sin cobro |
+|-----------|--------|---------|--------------------------|
+| EnrichLayer | Celular | `GET /api/v2/resolve/phone?phone_number=<E.164>` | 3 créditos; **no cobra** si no encuentra |
+| EnrichLayer | Email | `GET /api/v2/profile/resolve/email?email=…&lookup_depth=superficial` (+ `enrich_profile=enrich` con el perfil completo activo) | 3 créditos (+1 con `enrich`). Con `lookup_depth=deep`, que es el valor por defecto, cobraría aunque no hubiera coincidencia: **siempre se envía `superficial`** |
+| EnrichLayer | Nombre y empresa | `GET /api/v2/profile/resolve?first_name&last_name&company_domain=<empresa>&similarity_checks=skip` (+ `enrich_profile=enrich`) | 2 créditos (+1 con `enrich`). **Siempre `similarity_checks=skip`** (según la especificación, evita el cobro de un resultado nulo); como así devuelve la persona más cercana, la similitud se calcula aquí |
+| EnrichLayer | Nombre y país | `GET /api/v2/search/person?first_name&last_name&country=<ISO2>&page_size=<n>&enrich_profiles=enrich` | 3 créditos por perfil devuelto + 1 por el perfil con sus datos (4 por candidato); `page_size` pequeño (3). Se pide `enrich` porque sin los datos del perfil no se puede puntuar a los candidatos |
+| EnrichLayer | Perfil completo | `GET /api/v2/profile?profile_url=…&skills=include` | 1 crédito |
+| Crustdata | Email | `POST /person/identify` con `{"emails":[…]}`, **hasta 25 por solicitud** | 1 crédito por coincidencia; lo que no coincide es gratis |
+| Crustdata | Nombre y país | `POST /person/search` con filtros `basic_profile.name` (`(.)`: todas las palabras, en cualquier orden) y `basic_profile.location.country` (`=`), `fields: ["basic_profile"]` y `limit` pequeño | 0,03 por resultado (solo campos básicos: cada grupo premium se cobra aparte) |
+| Crustdata | Perfil completo | `POST /person/enrich` con `crustdata_person_ids` (hasta 25) y `basic_profile`, `experience`, `education`, `social_handles` | Desde 1 crédito por registro |
+
+Crustdata no tiene búsqueda por celular ni por nombre con empresa. El costo real de cada llamada de Crustdata viene en `X-Credits-Used`. Una cuenta de autoservicio recibe un 403 en `/person/identify` con emails: ese método se **desactiva para el resto del lote** (queda «omitido» con el motivo) y la cascada sigue con el nombre.
+
+**Decisión de cada método** (`lib/batch/match.ts`): se puntúa a cada candidato con el parecido del nombre (sin tildes ni mayúsculas, tolerante al orden y a un segundo apellido ausente; el nombre pesa 0,45 y el apellido 0,55, así que con uno solo no se llega a «consistente»), la coincidencia de país, el parecido de empresa cuando se conoce y los puntajes del proveedor. Resultados: **encontrado** (celular o email cuyo perfil tiene un nombre consistente o no trae nombre; un único candidato por nombre con parecido alto y país o empresa que coinciden), **requiere revisión** (varios candidatos, parecido bajo, país o empresa sin confirmar, o un celular o email cuyo perfil no se parece al lead), **no encontrado** (sin candidatos, o ninguno se parece al lead), **error** u **omitido** (método sin datos, plan sin esa consulta, o proveedor detenido). La cascada se detiene en el primer «encontrado»; tras una «revisión» sigue solo si queda un método de identificador más fuerte.
+
+**Ejecución** (`lib/batch/engine.ts`): cada proveedor corre en paralelo con su propia cola; las solicitudes de un proveedor son secuenciales y se espacian con una ventana deslizante de solicitudes por minuto. Un 429 espera el `Retry-After` (o un retroceso exponencial) y reintenta; un 503 se reintenta hasta 2 veces; un 402/403 sin créditos o un 401 detiene al proveedor; si la siguiente solicitud superaría el **tope de créditos** el proveedor se detiene y los leads que faltan quedan «omitidos» con el motivo. Los créditos de Crustdata salen del encabezado; los de EnrichLayer se estiman con la tarifa y se **concilian con el saldo** (se lee al empezar, cada 10 solicitudes y al terminar). Pausar y cancelar detienen cada proveedor entre solicitudes.
+
+**Revisión**: para cada «requiere revisión» se comparan, lado a lado, los datos del lead (nombre, país, empresa y cargo visibles; celular y email ocultos, con «Mostrar datos») y cada candidato. «Aceptar» trae el perfil completo si está activado (puede usar créditos), lo guarda y marca el resultado como revisado a mano (`EsRevisadoManual`); «Descartar todos» lo deja como no encontrado.
+
+### Simulación
+
+La **Simulación** no llama a ningún proveedor ni gasta créditos: el mismo motor corre con un transporte simulado (`lib/batch/simulate.ts`) que responde con la forma de cada proveedor y resultados deterministas de un generador de números con semilla, con tasas de acierto verosímiles por método (EnrichLayer: celular 25 %, email 35 %, nombre y empresa 45 %, nombre y país 30 %; Crustdata: email 40 %, nombre y país 30 %), celulares o emails que apuntan a otra persona y homónimos. Los perfiles son inventados con el generador sintético (`lib/mock/synthetic.ts`) a partir del OpenAPI del proveedor, con datos faltantes al azar para que la completitud no sea siempre 100 %. Solo se lee el OpenAPI de cada proveedor; no sale ninguna llamada a sus datos. Una simulación **no se guarda** salvo que marques «Guardar esta simulación» (se guarda con `p_essimulacion = true`, sin perfiles).
+
+### Privacidad
+
+- Los celulares y emails de los leads **viven solo en la memoria de la pestaña**: nunca en `localStorage`, nunca en `/__lote`, nunca en la exportación.
+- A la base de pruebas solo llegan la llave de Integra (`IdOportunidad`, `IdAlumno`), el país, el segmento, banderas que dicen si el lead tenía celular, email, nombre y empresa, la configuración del lote y, de cada intento, el método, el resultado, la confianza, los créditos, la duración, el código HTTP, un texto de error **con emails y números enmascarados** y el enlace del perfil encontrado. Esto lo garantizan `lib/batch/wire.ts` en el navegador y, otra vez, `vite.config.ts`, que reconstruye cada carga con una lista de campos permitidos y rechaza (400) todo lo que parezca un email o un teléfono.
+- Los perfiles encontrados se guardan por la vía de siempre (`/__guardar`, tipos `enrichlayer.persona` y `crustdata.persona`, con los datos de contacto reemplazados por `[omitido]`) y su `idConsulta` se asocia al intento y al resultado. De Crustdata, que devuelve varios perfiles en una sola respuesta, se guarda la respuesta de cada persona por separado.
+- La exportación CSV (UTF-8 con BOM, CRLF) trae una fila por lead y proveedor: `IdOportunidad`, `País`, `Segmento`, `Proveedor`, `Resultado`, `Método`, `Confianza`, `Créditos`, `UrlPerfil`, `Titular`, `CargoActual`, `EmpresaActual`, `Ubicación`, `EducaciónPrincipal`, `NExperiencias`, `NHabilidades`. **Sin celular ni email**; las celdas que empiezan con `=`, `+`, `-` o `@` llevan un apóstrofe para que Excel no las ejecute como fórmula.
+
+### Rutas del servidor y contrato con la base
+
+Las rutas viven en `vite.config.ts` (la clave secreta nunca llega al navegador; sin base de pruebas responden 503 `not_configured` y el lote corre solo en memoria, con el aviso «Este lote no se guardará: la base de pruebas no está habilitada»). Todos los parámetros de PostgREST van en minúsculas.
+
+| Ruta | Función de `scr` |
+|------|------------------|
+| `POST /__lote` | `SP_LoteEnriquecimientoRegistrar(p_nombre, p_essimulacion, p_configuracionjson, p_registrosjson, p_usuario)`: devuelve el lote y el `IdLoteEnriquecimientoRegistro` de cada `IdOportunidad` |
+| `POST /__lote/intento` | `SP_LoteEnriquecimientoIntentoRegistrar` (un intento por solicitud; métodos `celular`, `email`, `nombre_empresa`, `nombre_pais`, `perfil`; resultados `encontrado`, `requiere_revision`, `no_encontrado`, `error`, `omitido`) |
+| `POST /__lote/resultado` | `SP_LoteEnriquecimientoResultadoRegistrar` (resultado final por registro y proveedor; se vuelve a enviar al aceptar o descartar una revisión) |
+| `POST /__lote/estado` | `SP_LoteEnriquecimientoEstadoActualizar` (`borrador`, `en_ejecucion`, `pausado`, `completado`, `cancelado`) |
+| `GET /__lote` | `SP_LoteEnriquecimientoListar`, ordenado de más reciente a más antiguo, últimos 180 días |
+| `GET /__lote/:id` | `SP_LoteEnriquecimientoObtener` + `…RegistroListar` + `…ResultadoListar` + `…IntentoListar` |
+
+Cada intento y cada resultado se escriben a medida que ocurren, de a uno y en orden, con 2 reintentos; si una escritura no se logra se cuenta y se avisa («N registros no se pudieron guardar»), pero la ejecución no se detiene. **Abrir un lote guardado** (desde el riel) muestra sus resultados guardados, sus intentos y, con «Ver perfil», el perfil leído por su `idConsulta`; no trae celulares, emails ni nombres, y su cola de revisión no se puede resolver porque los candidatos no se guardan. **Para continuar un lote que no terminó** hay que volver a subir el mismo archivo en un lote nuevo: los leads se reconocen por su `IdOportunidad`.
+
+### Pruebas
+
+`npm test` corre Vitest sobre la lógica pura (`src/lib/batch/*.test.ts`): lectura y normalización de la muestra, enmascarado, parecido y decisión, estimación de costo, el motor con un transporte y un reloj falsos (orden de la cascada, lotes de 25, `Retry-After`, reintentos, tope de créditos, créditos agotados, pausa y cancelación, conciliación con el saldo), los adaptadores de cada proveedor, el reporte y la exportación, el contrato con la base y la simulación. No usan la red.
+
 ## Base de pruebas (Supabase)
 
 Cada búsqueda real de TheirStack y cada enriquecimiento de perfil real de EnrichLayer y Crustdata (no las respuestas de ejemplo ni las sintéticas) se guarda sola en una base de pruebas, desde el servidor de Vite; la clave secreta nunca llega al navegador. Sin esta configuración la app funciona igual, solo que no guarda.
@@ -142,7 +207,10 @@ Funciona en dos capas: `scr."SP_ConsultaRegistrar"` guarda la solicitud y la res
 
 | Ruta | Contenido |
 |------|-----------|
-| `vite.config.ts` | Proxies hacia cada proveedor, `/__key-status` y endpoint `/__guardar` que guarda cada búsqueda de TheirStack y cada perfil enriquecido, y `/__historial` que los lee de vuelta |
+| `vite.config.ts` | Proxies hacia cada proveedor, `/__key-status` y endpoint `/__guardar` que guarda cada búsqueda de TheirStack y cada perfil enriquecido, `/__historial` que los lee de vuelta y `/__lote` (lotes de enriquecimiento) |
+| `src/workspaces/BatchWorkspace.tsx`, `src/components/batch/` | Área «Lotes»: pasos Muestra, Configuración, Ejecución y Resultados, riel de lotes guardados y lote guardado |
+| `src/lib/batch/` | Lógica pura de los lotes (muestra, normalización, parecido, estimación, motor, adaptadores por proveedor, simulación, reporte, contrato con la base) y sus pruebas `*.test.ts` |
+| `src/api/batch.ts` | Cliente de `/__lote` |
 | `src/providers/` | Definición de cada proveedor y su registro |
 | `src/workspaces/` | Espacio de trabajo de TheirStack y espacio genérico de catálogo |
 | `src/api/catalog.ts` | Cliente genérico de los proveedores de catálogo (llamada, saldo, mensajes de error) |

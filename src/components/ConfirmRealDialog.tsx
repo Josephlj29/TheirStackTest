@@ -13,6 +13,12 @@ export interface RealRunSummary {
   usd: string | null;
   /** Credits left on the account, when known. */
   balanceText: string | null;
+  /** More facts to show after the balance (a batch lists its time and its cap). */
+  extraRows?: { label: string; value: string; sub?: string }[];
+  /** Replaces the sentence under the facts. */
+  note?: string;
+  /** False hides "No volver a preguntar en esta sesión" (a batch always asks). */
+  allowSkip?: boolean;
 }
 
 interface Props {
@@ -54,14 +60,23 @@ export function ConfirmRealDialog({ summary, onConfirm, onCancel }: Props) {
           <dt>Saldo actual</dt>
           <dd className={summary.balanceText ? undefined : 'empty'}>{summary.balanceText ?? 'Sin dato'}</dd>
         </div>
+        {summary.extraRows?.map((r) => (
+          <div className="fact" key={r.label}>
+            <dt>{r.label}</dt>
+            <dd>
+              {r.value}
+              {r.sub && <span className="cell-sub">{r.sub}</span>}
+            </dd>
+          </div>
+        ))}
       </dl>
-      <p className="confirm-note">
-        Los créditos se descuentan de la cuenta de {summary.providerName}. Las consultas sin resultados no se cobran.
-      </p>
-      <label className="toggle-field confirm-skip">
-        <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
-        No volver a preguntar en esta sesión
-      </label>
+      <p className="confirm-note">{summary.note ?? `Los créditos se descuentan de la cuenta de ${summary.providerName}. Las consultas sin resultados no se cobran.`}</p>
+      {summary.allowSkip !== false && (
+        <label className="toggle-field confirm-skip">
+          <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
+          No volver a preguntar en esta sesión
+        </label>
+      )}
       <div className="confirm-actions">
         <button ref={cancelRef} type="button" className="secondary" onClick={onCancel}>
           Cancelar

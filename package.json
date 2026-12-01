@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "spec:crustdata": "node scripts/crustdata-spec-merge.mjs"
+    "spec:crustdata": "node scripts/crustdata-spec-merge.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.1.0",
@@ -22,6 +23,7 @@
     "@vitejs/plugin-react": "4.3.4",
     "js-yaml": "4.1.0",
     "typescript": "5.6.3",
-    "vite": "5.4.11"
+    "vite": "5.4.11",
+    "vitest": "2.1.8"
   }
 }

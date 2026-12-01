@@ -1,13 +1,31 @@
 import { useEffect, useState } from 'react';
 import { serviceStatus, type ServiceStatus } from './api/theirstack';
-import { Rail } from './components/Rail';
+import { Rail, type Area } from './components/Rail';
 import { readDataMode, writeDataMode, type DataMode } from './lib/dataMode';
 import { DEFAULT_PROVIDER_ID, PROVIDERS, getProvider, isProviderId } from './providers/registry';
 import type { ProviderDefinition, ProviderId } from './providers/types';
+import { BatchWorkspace } from './workspaces/BatchWorkspace';
 import { CatalogWorkspace } from './workspaces/CatalogWorkspace';
 import { TheirStackWorkspace } from './workspaces/TheirStackWorkspace';
 
 const PROVIDER_KEY = 'integra-scraping-test:proveedor';
+const AREA_KEY = 'integra-scraping-test:area';
+
+function readArea(): Area {
+  try {
+    return localStorage.getItem(AREA_KEY) === 'lotes' ? 'lotes' : 'explorar';
+  } catch {
+    return 'explorar';
+  }
+}
+
+function writeArea(area: Area) {
+  try {
+    localStorage.setItem(AREA_KEY, area);
+  } catch {
+    /* storage unavailable: the choice still works for this visit */
+  }
+}
 
 function readProvider(): ProviderId {
   try {
@@ -33,6 +51,9 @@ function readDataModes(): Record<ProviderId, DataMode> {
 
 /** Shell: provider switcher and rail. Each provider's workspace keeps its own state once it has been opened. */
 export default function App() {
+  const [area, setArea] = useState<Area>(readArea);
+  /** The batch workspace is built the first time "Lotes" opens and then keeps its state. */
+  const [batchOpened, setBatchOpened] = useState(() => readArea() === 'lotes');
   const [providerId, setProviderId] = useState<ProviderId>(readProvider);
   const [opened, setOpened] = useState<ProviderId[]>(() => [readProvider()]);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
@@ -42,6 +63,12 @@ export default function App() {
   useEffect(() => {
     serviceStatus().then(setStatus);
   }, []);
+
+  const chooseArea = (next: Area) => {
+    setArea(next);
+    if (next === 'lotes') setBatchOpened(true);
+    writeArea(next);
+  };
 
   const choose = (id: ProviderId) => {
     setProviderId(id);
@@ -65,6 +92,8 @@ export default function App() {
   return (
     <div className="app">
       <Rail
+        area={area}
+        onArea={chooseArea}
         providers={PROVIDERS}
         active={active}
         onProvider={choose}
@@ -79,7 +108,7 @@ export default function App() {
           <TheirStackWorkspace
             key={p.id}
             provider={p}
-            active={p.id === providerId}
+            active={area === 'explorar' && p.id === providerId}
             railSlot={railSlot}
             configured={configured(p)}
             dataMode={modeOf(p)}
@@ -89,7 +118,7 @@ export default function App() {
           <CatalogWorkspace
             key={p.id}
             provider={p}
-            active={p.id === providerId}
+            active={area === 'explorar' && p.id === providerId}
             railSlot={railSlot}
             configured={configured(p)}
             dataMode={modeOf(p)}
@@ -97,6 +126,8 @@ export default function App() {
           />
         ),
       )}
+
+      {batchOpened && <BatchWorkspace active={area === 'lotes'} railSlot={railSlot} status={status} />}
     </div>
   );
 }

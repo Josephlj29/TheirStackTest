@@ -106,3 +106,41 @@ export const Columns =({ size = 14, ...p }: IconProps) => (
     <path d="M6 2.5v11M10 2.5v11" />
   </svg>
 );
+
+export const Upload = ({ size = 14, ...p }: IconProps) => (
+  <svg {...base(size, p)}>
+    <path d="M8 10V2M4.5 5.5L8 2l3.5 3.5M2.5 13.5h11" />
+  </svg>
+);
+
+export const Pause = ({ size = 14, ...p }: IconProps) => (
+  <svg {...base(size, p)} fill="currentColor" stroke="none">
+    <path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z" />
+  </svg>
+);
+
+export const Stop = ({ size = 14, ...p }: IconProps) => (
+  <svg {...base(size, p)} fill="currentColor" stroke="none">
+    <path d="M3 3h10v10H3z" />
+  </svg>
+);
+
+export const Plus = ({ size = 14, ...p }: IconProps) => (
+  <svg {...base(size, p)}>
+    <path d="M8 3v10M3 8h10" />
+  </svg>
+);
+
+export const Eye = ({ size = 14, ...p }: IconProps) => (
+  <svg {...base(size, p)}>
+    <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
+    <rect x="6.5" y="6.5" width="3" height="3" />
+  </svg>
+);
+
+export const EyeOff = ({ size = 14, ...p }: IconProps) => (
+  <svg {...base(size, p)}>
+    <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
+    <path d="M2.5 13.5l11-11" />
+  </svg>
+);

@@ -2641,3 +2641,564 @@ dialog.sheet.narrow {
 .run {
   margin-left: auto;
 }
+
+/* ---------- Lotes: area switch, rail and workspace ---------- */
+
+/* "Explorar | Lotes" sits above the provider switcher. */
+.modes.area-modes {
+  margin-top: 20px;
+}
+
+.rail-new {
+  padding: 22px 24px 0;
+}
+
+.rail .secondary {
+  width: 100%;
+  justify-content: center;
+  border-color: var(--p6);
+  background: transparent;
+  color: var(--p8);
+}
+
+.rail .secondary:hover {
+  background: var(--p3);
+  color: #fff;
+}
+
+.rail .secondary:disabled {
+  color: var(--p6);
+  border-color: var(--p4);
+}
+
+.preset.op.lote {
+  align-items: start;
+}
+
+.preset.op.lote .op-name {
+  overflow-wrap: anywhere;
+}
+
+.lote-date {
+  font-size: 12.5px;
+  color: var(--p7);
+  white-space: nowrap;
+}
+
+/* Segmented control on the light work area (the rail has its own `.modes`). */
+.seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  height: 36px;
+  border: 1px solid var(--p6);
+  background: var(--paper);
+}
+
+.seg button {
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  font: 600 14px var(--font-cond);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--p4);
+  cursor: pointer;
+  transition: background 160ms var(--ease), color 160ms var(--ease);
+}
+
+.seg button:hover:not(:disabled) {
+  background: var(--p9);
+  color: var(--ink);
+}
+
+.seg button[aria-pressed='true'] {
+  background: var(--p2);
+  color: #fff;
+}
+
+.seg button:disabled {
+  color: var(--p6);
+  cursor: not-allowed;
+}
+
+.batch-steps {
+  align-self: auto;
+  margin-top: 20px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.batch-steps .tab:disabled {
+  color: var(--p6);
+  cursor: not-allowed;
+}
+
+.batch-panel {
+  margin-top: 4px;
+}
+
+.batch-panel > :first-child {
+  margin-top: 20px;
+}
+
+.batch-block {
+  margin-top: 20px;
+}
+
+.batch-block h2,
+.batch-section h2 {
+  margin: 0 0 6px;
+  font: 600 18px/1.2 var(--font-cond);
+  letter-spacing: 0.005em;
+}
+
+.batch-section {
+  padding: 16px 18px 18px;
+}
+
+.batch-section + .batch-section {
+  border-top: 1px solid var(--rule);
+}
+
+.batch-section .filter-note {
+  padding: 4px 0 0;
+}
+
+.batch-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) minmax(200px, 1fr) minmax(200px, 1fr) minmax(140px, 0.7fr);
+  gap: 14px 16px;
+  align-items: start;
+  margin-top: 10px;
+}
+
+.batch-provider-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.batch-methods {
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.batch-methods:disabled {
+  opacity: 0.55;
+}
+
+.batch-methods legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font: 600 13px var(--font-cond);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--p4);
+}
+
+.batch-methods ol {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.batch-methods li {
+  padding-left: 2px;
+}
+
+.batch-methods li::marker {
+  font: 600 13px var(--font-cond);
+  color: var(--p5);
+}
+
+.batch-methods .toggle-field {
+  height: 30px;
+}
+
+.batch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px 16px;
+  align-items: start;
+  margin-top: 12px;
+}
+
+.batch-input {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(300px, 2fr);
+  gap: 18px 32px;
+  padding: 16px 18px 18px;
+}
+
+.batch-file .secondary {
+  margin-top: 6px;
+}
+
+.batch-file .filter-note {
+  padding: 0 0 8px;
+}
+
+.batch-paste .control.text-area {
+  font: 13px/1.5 var(--font-code);
+}
+
+.batch-paste .secondary {
+  margin-top: 8px;
+}
+
+.batch-columns,
+.batch-issues {
+  border-top: 1px solid var(--rule);
+  padding: 10px 18px;
+  font-size: 13.5px;
+}
+
+.batch-issues {
+  margin-top: 14px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.batch-columns summary,
+.batch-issues summary {
+  display: inline-block;
+  color: var(--p3);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.batch-columns summary:hover,
+.batch-issues summary:hover {
+  color: var(--ink);
+}
+
+.batch-columns p {
+  margin: 8px 0 0;
+  max-width: 75ch;
+  color: var(--ink-2);
+}
+
+.batch-issues .table-scroll {
+  margin-top: 10px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.batch-facts {
+  margin-top: 14px;
+}
+
+.batch-cuadro tbody tr {
+  cursor: default;
+}
+
+.batch-cuadro tbody tr:hover {
+  background: transparent;
+}
+
+.batch-table tbody tr {
+  cursor: pointer;
+}
+
+.batch-table tbody tr:hover {
+  background: #f7f9fa;
+}
+
+.batch-cuadro .panel.table-panel {
+  border: 0;
+  padding: 0;
+}
+
+.batch-empty {
+  margin: 0;
+  padding: 16px 18px;
+}
+
+.batch-cuadro .plan-pick {
+  margin: 0 0 10px;
+  min-width: 260px;
+}
+
+td.verdict.bad {
+  color: var(--critical);
+  font-weight: 600;
+}
+
+.batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.batch-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.tag.bad {
+  border-color: var(--critical);
+  color: var(--critical);
+}
+
+/* Run */
+
+.batch-throttle {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.batch-run-body {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px 18px;
+}
+
+.progress {
+  height: 8px;
+  background: var(--p9);
+}
+
+.progress i {
+  display: block;
+  height: 100%;
+  background: var(--p4);
+  transition: width 400ms var(--ease);
+}
+
+.progress i.live {
+  background: var(--ochre);
+}
+
+.run-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px 18px;
+  margin: 0;
+}
+
+.run-counts dt {
+  font: 600 13px var(--font-cond);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--p4);
+}
+
+.run-counts dd {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.run-counts dd .cell-sub {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.batch-credits {
+  max-width: 420px;
+}
+
+.run-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13.5px;
+}
+
+.run-log li {
+  display: grid;
+  grid-template-columns: 64px 100px 84px minmax(0, 1fr) 130px 70px;
+  gap: 4px 12px;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--p9);
+}
+
+.run-log .log-time {
+  color: var(--ink-2);
+}
+
+.run-log .num {
+  text-align: right;
+}
+
+/* Results */
+
+.batch-results-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-top: 20px;
+}
+
+.batch-results-head h2 {
+  margin: 0;
+  font: 600 26px/1.15 var(--font-cond);
+}
+
+.batch-results-head p {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+}
+
+.batch-panel .notice {
+  margin-top: 14px;
+  margin-bottom: 0;
+}
+
+.batch-sheet-actions {
+  margin: 12px 0 0;
+}
+
+.batch-attempts {
+  margin-top: 12px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+}
+
+.batch-review {
+  display: grid;
+}
+
+.batch-review-item {
+  padding: 16px 18px 18px;
+  border-top: 1px solid var(--p9);
+}
+
+.batch-review-item:first-child {
+  border-top: 0;
+}
+
+.batch-review-item h3 {
+  margin: 0 0 2px;
+  font: 600 18px/1.2 var(--font-cond);
+}
+
+.batch-review-item > p {
+  margin: 0 0 10px;
+}
+
+table.compare {
+  border: 1px solid var(--rule);
+}
+
+table.compare td,
+table.compare th.row-label {
+  min-width: 170px;
+  overflow-wrap: anywhere;
+}
+
+table.compare th.row-label {
+  position: static;
+  padding: 10px 12px;
+  background: var(--p9);
+  border-bottom: 1px solid var(--p9);
+  font: 600 13px var(--font-cond);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--p3);
+  white-space: nowrap;
+}
+
+table.compare tr.muted td {
+  color: var(--ink-2);
+}
+
+@media (max-width: 1180px) {
+  .batch-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .batch-input {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .rail-new {
+    padding: 16px 16px 0;
+  }
+
+  .batch-row {
+    grid-template-columns: 1fr;
+  }
+
+  .batch-steps {
+    overflow-x: auto;
+  }
+
+  .batch-section,
+  .batch-input,
+  .batch-run-body,
+  .batch-review-item {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .run-log li {
+    grid-template-columns: 56px 84px minmax(0, 1fr) 54px;
+  }
+
+  .run-log li > :nth-child(3),
+  .run-log li > :nth-child(5) {
+    display: none;
+  }
+
+  .batch-actions .primary,
+  .batch-actions .secondary {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+}
+
+/* Figures whose counts carry a unit ("80 %") need a wider count column. */
+.figure.has-suffix .bar-row {
+  grid-template-columns: minmax(80px, 34%) 1fr 56px;
+}
+
+.bar-row .n {
+  white-space: nowrap;
+}
+
+.contact {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.figure.wide-labels .bar-row {
+  grid-template-columns: minmax(110px, 48%) 1fr 30px;
+}
+
+.figure.wide-labels.has-suffix .bar-row {
+  grid-template-columns: minmax(110px, 48%) 1fr 56px;
+}
+
+/* Results table: the four columns of each provider are a group. */
+.batch-table th {
+  position: static;
+}
+
+.batch-table th.group-name .th {
+  justify-content: center;
+}
+
+.batch-table th.group-start,
+.batch-table td.group-start {
+  border-left: 1px solid var(--rule);
+}
+
+.batch-table tr.group-row th {
+  border-bottom: 0;
+}

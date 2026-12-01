@@ -5,15 +5,24 @@ interface FigureProps {
   title: string;
   buckets: Bucket[];
   fuente: string;
-  onSource: () => void;
+  /** Opens the request behind the figure; without it the Fuente line has no action. */
+  onSource?: () => void;
   empty?: string;
+  /** Appended to every count, for example "%". */
+  suffix?: string;
+  /** Rows shown; the figures of the search results show 5. */
+  maxRows?: number;
+  /** Value that fills a whole bar (100 for percentages); defaults to the largest count. */
+  scaleMax?: number;
+  /** Gives the labels more room (long names such as "EnrichLayer · Celular"). */
+  wideLabels?: boolean;
 }
 
-export function BarFigure({ number, title, buckets, fuente, onSource, empty = 'Sin datos en este resultado.' }: FigureProps) {
-  const max = Math.max(1, ...buckets.map((b) => b.count));
-  const rows = buckets.slice(0, 5);
+export function BarFigure({ number, title, buckets, fuente, onSource, empty = 'Sin datos en este resultado.', suffix = '', maxRows = 5, scaleMax, wideLabels }: FigureProps) {
+  const max = scaleMax ?? Math.max(1, ...buckets.map((b) => b.count));
+  const rows = buckets.slice(0, maxRows);
   return (
-    <figure className="figure" aria-labelledby={`fig-${number}`}>
+    <figure className={`figure${suffix ? ' has-suffix' : ''}${wideLabels ? ' wide-labels' : ''}`} aria-labelledby={`fig-${number}`}>
       <h2 id={`fig-${number}`}>
         <span className="num">Gráfico {number}.</span> {title}
       </h2>
@@ -33,7 +42,10 @@ export function BarFigure({ number, title, buckets, fuente, onSource, empty = 'S
                   style={{ width: `${(b.count / max) * 100}%`, display: 'block' }}
                 />
               </span>
-              <span className="n">{b.count}</span>
+              <span className="n">
+                {b.count}
+                {suffix}
+              </span>
             </li>
           ))}
         </ol>
@@ -43,13 +55,15 @@ export function BarFigure({ number, title, buckets, fuente, onSource, empty = 'S
   );
 }
 
-export function Fuente({ text, onSource }: { text: string; onSource: () => void }) {
+export function Fuente({ text, onSource }: { text: string; onSource?: () => void }) {
   return (
     <p className="fuente">
       <span>Fuente: {text}.</span>
-      <button type="button" onClick={onSource}>
-        Ver solicitud y JSON
-      </button>
+      {onSource && (
+        <button type="button" onClick={onSource}>
+          Ver solicitud y JSON
+        </button>
+      )}
     </p>
   );
 }

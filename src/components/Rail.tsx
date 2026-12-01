@@ -11,7 +11,12 @@ import type { ProviderDefinition, ProviderId } from '../providers/types';
 // the slot with its own navigation and credits through a portal, so each workspace keeps its
 // state (presets, operations, results) while the shell stays provider-agnostic.
 
+export type Area = 'explorar' | 'lotes';
+
 interface RailProps {
+  /** Work area: "Explorar" tests one provider at a time, "Lotes" enriches a sample of leads. */
+  area: Area;
+  onArea: (area: Area) => void;
   providers: ProviderDefinition[];
   active: ProviderDefinition;
   onProvider: (id: ProviderId) => void;
@@ -30,7 +35,7 @@ const DATA_NOTE: Record<DataMode, string> = {
   real: 'Consultas reales al proveedor: consumen créditos.',
 };
 
-export function Rail({ providers, active, onProvider, slotRef, dataMode, realAvailable, onDataMode }: RailProps) {
+export function Rail({ area, onArea, providers, active, onProvider, slotRef, dataMode, realAvailable, onDataMode }: RailProps) {
   return (
     <aside className="rail" aria-label="Navegación">
       <div className="rail-brand">
@@ -38,59 +43,72 @@ export function Rail({ providers, active, onProvider, slotRef, dataMode, realAva
         <span>Submódulo de Integra · BSG Institute</span>
       </div>
 
-      <h2 className="rail-heading provider-heading" id="provider-heading">
-        Proveedor
-      </h2>
-      {providers.length > 2 ? (
-        <div className="provider-select control-wrap">
-          <select
-            className="control has-value"
-            aria-labelledby="provider-heading"
-            value={active.id}
-            onChange={(e) => onProvider(e.target.value as ProviderId)}
-          >
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : (
-        <div className="providers" role="group" aria-labelledby="provider-heading" style={{ '--n': providers.length } as CSSProperties}>
-          {providers.map((p) => (
-            <button key={p.id} type="button" aria-pressed={p.id === active.id} onClick={() => onProvider(p.id)}>
-              {p.name}
-            </button>
-          ))}
-        </div>
-      )}
-      <p className="provider-tagline">{active.tagline}</p>
-
-      <h2 className="rail-heading data-heading" id="data-heading">
-        Datos
-      </h2>
-      <div className="modes data-modes" role="group" aria-labelledby="data-heading">
-        {DATA_MODES.map((m) => {
-          const locked = m.id === 'real' && !realAvailable;
-          return (
-            <button
-              key={m.id}
-              type="button"
-              aria-pressed={dataMode === m.id}
-              disabled={locked}
-              aria-describedby={locked ? 'data-note' : undefined}
-              onClick={() => onDataMode(m.id)}
-            >
-              {m.label}
-            </button>
-          );
-        })}
+      <div className="modes area-modes" role="group" aria-label="Área de trabajo">
+        <button type="button" aria-pressed={area === 'explorar'} onClick={() => onArea('explorar')}>
+          Explorar
+        </button>
+        <button type="button" aria-pressed={area === 'lotes'} onClick={() => onArea('lotes')}>
+          Lotes
+        </button>
       </div>
-      <p className="provider-tagline data-note" id="data-note">
-        {DATA_NOTE[dataMode]}
-        {!realAvailable && ` «Reales» estará disponible cuando el administrador habilite ${active.name}.`}
-      </p>
+
+      {area === 'explorar' && (
+        <>
+          <h2 className="rail-heading provider-heading" id="provider-heading">
+            Proveedor
+          </h2>
+          {providers.length > 2 ? (
+            <div className="provider-select control-wrap">
+              <select
+                className="control has-value"
+                aria-labelledby="provider-heading"
+                value={active.id}
+                onChange={(e) => onProvider(e.target.value as ProviderId)}
+              >
+                {providers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="providers" role="group" aria-labelledby="provider-heading" style={{ '--n': providers.length } as CSSProperties}>
+              {providers.map((p) => (
+                <button key={p.id} type="button" aria-pressed={p.id === active.id} onClick={() => onProvider(p.id)}>
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="provider-tagline">{active.tagline}</p>
+
+          <h2 className="rail-heading data-heading" id="data-heading">
+            Datos
+          </h2>
+          <div className="modes data-modes" role="group" aria-labelledby="data-heading">
+            {DATA_MODES.map((m) => {
+              const locked = m.id === 'real' && !realAvailable;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={dataMode === m.id}
+                  disabled={locked}
+                  aria-describedby={locked ? 'data-note' : undefined}
+                  onClick={() => onDataMode(m.id)}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="provider-tagline data-note" id="data-note">
+            {DATA_NOTE[dataMode]}
+            {!realAvailable && ` «Reales» estará disponible cuando el administrador habilite ${active.name}.`}
+          </p>
+        </>
+      )}
 
       <div className="rail-slot" ref={slotRef} />
     </aside>
