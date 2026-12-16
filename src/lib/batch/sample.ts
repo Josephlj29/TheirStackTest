@@ -3,7 +3,7 @@
 
 import type { Bucket } from '../classify';
 import { mulberry32 } from '../mock/synthetic';
-import { COUNTRY_LABEL, countryFromInput, isParticle, normalizeEmail, normalizePhone, normalizeText, titleCase } from './normalize';
+import { COUNTRY_LABEL, countryFromInput, isParticle, normalizeEmail, normalizeLinkedinUrl, normalizePhone, normalizeText, titleCase } from './normalize';
 import type { CountryCode, Lead } from './types';
 
 // ---------- Delimited text ----------
@@ -76,6 +76,7 @@ type Field =
   | 'apellidos'
   | 'celular'
   | 'email'
+  | 'linkedin'
   | 'pais'
   | 'empresa'
   | 'cargo'
@@ -92,6 +93,7 @@ const HEADER_ALIASES: Record<Field, string[]> = {
   apellidos: ['apellidos', 'apellido'],
   celular: ['celular', 'celular1', 'movil', 'telefono', 'telefonomovil', 'telefono1', 'phone', 'mobile'],
   email: ['email', 'email1', 'correo', 'correoelectronico', 'mail', 'emailpersonal'],
+  linkedin: ['linkedin', 'urllinkedin', 'linkedinurl', 'perfillinkedin', 'linkedinperfil', 'enlacelinkedin', 'linkedinprofile', 'linkedinprofileurl'],
   pais: ['pais', 'country', 'idcodigopais', 'codigopais', 'codpais', 'idpais'],
   empresa: ['empresa', 'compania', 'company', 'organizacion'],
   cargo: ['cargo', 'puesto', 'jobtitle', 'titulo', 'posicion'],
@@ -125,7 +127,7 @@ export interface Rejected {
 export interface SampleWarning {
   line: number;
   idOportunidad: number;
-  field: 'celular' | 'email' | 'pais';
+  field: 'celular' | 'email' | 'pais' | 'linkedin';
   reason: string;
 }
 
@@ -134,6 +136,8 @@ export interface Coverage {
   email: number;
   name: number;
   company: number;
+  /** Share of leads with a valid LinkedIn profile link. */
+  linkedin: number;
 }
 
 export interface SampleResult {
@@ -150,7 +154,7 @@ export interface SampleResult {
   totalRows: number;
 }
 
-const NO_COVERAGE: Coverage = { phone: 0, email: 0, name: 0, company: 0 };
+const NO_COVERAGE: Coverage = { phone: 0, email: 0, name: 0, company: 0, linkedin: 0 };
 
 function emptyResult(problems: string[], totalRows = 0): SampleResult {
   return { leads: [], rejected: [], duplicates: [], warnings: [], problems, coverage: NO_COVERAGE, byCountry: [], bySegment: [], totalRows };
@@ -187,9 +191,9 @@ export function buildSample(text: string): SampleResult {
   if (cols.idOportunidad === undefined) {
     return emptyResult(['No se encontró la columna IdOportunidad en la primera fila. Es la llave de cada lead y es obligatoria.'], dataRows.length);
   }
-  const hasIdentifier = cols.celular !== undefined || cols.email !== undefined || cols.nombres !== undefined || cols.nombre1 !== undefined;
+  const hasIdentifier = cols.celular !== undefined || cols.email !== undefined || cols.nombres !== undefined || cols.nombre1 !== undefined || cols.linkedin !== undefined;
   if (!hasIdentifier) {
-    return emptyResult(['El archivo no trae columnas de Celular, Email ni Nombres: no hay con qué buscar a las personas.'], dataRows.length);
+    return emptyResult(['El archivo no trae columnas de Celular, Email, Nombres ni LinkedIn: no hay con qué buscar a las personas.'], dataRows.length);
   }
 
   const get = (row: string[], field: Field): string => {
@@ -234,9 +238,12 @@ export function buildSample(text: string): SampleResult {
     const email = normalizeEmail(get(row, 'email'));
     if (email.reason) warnings.push({ line, idOportunidad: id, field: 'email', reason: email.reason });
 
+    const linkedin = normalizeLinkedinUrl(get(row, 'linkedin'));
+    if (linkedin.reason) warnings.push({ line, idOportunidad: id, field: 'linkedin', reason: linkedin.reason });
+
     const hasName = firstName !== '' && lastName !== '';
-    if (!phone.value && !email.value && !hasName) {
-      rejected.push({ line, idOportunidad: rawId, reason: 'Sin celular, email ni nombre completo para buscar' });
+    if (!phone.value && !email.value && !hasName && !linkedin.value) {
+      rejected.push({ line, idOportunidad: rawId, reason: 'Sin celular, email, nombre completo ni enlace de LinkedIn para buscar' });
       // The warnings of a rejected row only repeat the rejection.
       while (warnings.length > 0 && warnings[warnings.length - 1].line === line) warnings.pop();
       return;
@@ -261,6 +268,7 @@ export function buildSample(text: string): SampleResult {
       company: get(row, 'empresa'),
       jobTitle: get(row, 'cargo'),
       segment: get(row, 'segmento') || null,
+      ...(linkedin.value ? { linkedinUrl: linkedin.value } : {}),
     });
   });
 
@@ -276,6 +284,7 @@ export function buildSample(text: string): SampleResult {
       email: share(leads.filter((l) => l.email).length, n),
       name: share(leads.filter((l) => l.firstName && l.lastName).length, n),
       company: share(leads.filter((l) => l.company).length, n),
+      linkedin: share(leads.filter((l) => l.linkedinUrl).length, n),
     },
     byCountry: tally(
       leads.map((l) => l.country),
@@ -291,7 +300,7 @@ export function buildSample(text: string): SampleResult {
 
 // ---------- Template and demo sample ----------
 
-export const TEMPLATE_HEADERS = ['IdOportunidad', 'IdAlumno', 'Nombres', 'ApellidoPaterno', 'ApellidoMaterno', 'Celular', 'Email', 'Pais', 'Empresa', 'Cargo', 'Segmento'];
+export const TEMPLATE_HEADERS = ['IdOportunidad', 'IdAlumno', 'Nombres', 'ApellidoPaterno', 'ApellidoMaterno', 'Celular', 'Email', 'Pais', 'Empresa', 'Cargo', 'Segmento', 'LinkedIn'];
 
 function csvLine(cells: (string | number)[]): string {
   return cells
@@ -306,7 +315,7 @@ function csvLine(cells: (string | number)[]): string {
 export function templateCsv(): string {
   return [
     csvLine(TEMPLATE_HEADERS),
-    csvLine([900001, 500001, 'Ana María', 'Quispe', 'Rojas', '+51 900 000 001', 'ana.quispe@ejemplo.example', 'PE', 'Empresa Ejemplo SAC', 'Gerente comercial', 'Perfil limpio con transcripción']),
+    csvLine([900001, 500001, 'Ana María', 'Quispe', 'Rojas', '+51 900 000 001', 'ana.quispe@ejemplo.example', 'PE', 'Empresa Ejemplo SAC', 'Gerente comercial', 'Perfil limpio con transcripción', 'https://www.linkedin.com/in/ana-quispe-ejemplo']),
   ].join('\n');
 }
 
@@ -359,6 +368,8 @@ export function demoSampleText(): string {
         i % 6 === 5 ? '' : pick(COMPANIES),
         i % 6 === 5 ? '' : pick(TITLES),
         segment,
+        // A few leads carry a fictional profile link, so the demo shows the LinkedIn lookup too.
+        i % 4 === 1 ? `https://www.linkedin.com/in/demo-${slug(first)}-${slug(paterno)}-${i}` : '',
       ]),
     );
   }

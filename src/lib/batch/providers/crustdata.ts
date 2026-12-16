@@ -2,9 +2,9 @@
 // (1 credit per match, misses free); name + country uses person search (0.03 credits per result, basic fields only);
 // full profiles come from /person/enrich in batches of 25. The exact cost of every call is in `X-Credits-Used`.
 
-import { countryFromInput } from '../normalize';
+import { countryFromInput, linkedinSlug } from '../normalize';
 import { crustdataPerson, profileIdentity } from '../profile';
-import type { Candidate, ErrorAction, Lead, MethodDefinition, ParsedLookup, ProviderAdapter } from '../types';
+import type { Candidate, ErrorAction, Lead, MethodDefinition, ParsedLookup, ProviderAdapter, ProviderRequest } from '../types';
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -21,6 +21,32 @@ function personCandidate(person: Rec | null): Candidate | null {
   const country = id.country ? (countryFromInput(id.country) ?? id.country) : null;
   return { profileUrl: str(network.profile_url), personId, name: id.name, country, companies: id.companies, headline: id.headline, providerScores: null, profile: null };
 }
+
+// No `skills`: it needs field-level permission and would fail the whole request without it.
+const ENRICH_FIELDS = ['basic_profile', 'experience', 'education', 'social_handles'];
+const enrichRequest = (selector: Record<string, unknown>): ProviderRequest => ({ method: 'POST', path: '/person/enrich', body: { ...selector, fields: ENRICH_FIELDS } });
+
+// The enrich endpoint takes a profile link as its selector, so it is the lookup and the full profile in one call.
+const linkedin: MethodDefinition = {
+  code: 'linkedin',
+  label: 'URL de LinkedIn',
+  batchSize: 1,
+  cost: { hit: 1, miss: 0, profileBundled: 0 },
+  applicable: (l) => !!l.linkedinUrl,
+  buildRequest: ([lead]) => enrichRequest({ professional_network_profile_urls: [lead.linkedinUrl ?? ''] }),
+  parseCandidates: (body, leads): ParsedLookup[] =>
+    leads.map((lead) => {
+      const row = Array.isArray(body) ? body.find(isRec) : undefined;
+      const person = row && row.match_status !== 'not_found' ? crustdataPerson(row) : null;
+      const c = personCandidate(person);
+      if (!row || !c) return { candidates: [] };
+      const answered = linkedinSlug(c.profileUrl);
+      // `matched_on` echoes the link that was sent: it is the lead's identifier, so it does not stay in the stored profile.
+      const { matched_on: _echo, ...stored } = row;
+      void _echo;
+      return { candidates: [{ ...c, profile: [stored], urlMatched: answered !== null && answered === linkedinSlug(lead.linkedinUrl) }] };
+    }),
+};
 
 const email: MethodDefinition = {
   code: 'email',
@@ -115,20 +141,12 @@ export const crustdataAdapter: ProviderAdapter = {
   id: 'crustdata',
   name: 'Crustdata',
   proxyPrefix: '/api-crustdata',
-  methods: [email, nombrePais],
+  methods: [linkedin, email, nombrePais],
   profileBatchSize: 25,
   // "From 1 credit per record"; the real cost comes in the cost header.
   profileCost: 1,
   costHeader: 'X-Credits-Used',
-  buildProfileRequest: (targets) => ({
-    method: 'POST',
-    path: '/person/enrich',
-    body: {
-      crustdata_person_ids: targets.map((t) => t.personId),
-      // No `skills`: it needs field-level permission and would fail the whole request without it.
-      fields: ['basic_profile', 'experience', 'education', 'social_handles'],
-    },
-  }),
+  buildProfileRequest: (targets) => enrichRequest({ crustdata_person_ids: targets.map((t) => t.personId) }),
   parseProfiles: (body, targets) => {
     const rows = Array.isArray(body) ? body : [];
     return targets.map((t, i) => {

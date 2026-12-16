@@ -4,7 +4,7 @@
 
 import type { RegistrarResult } from '../../api/batch';
 import type { AttemptRecord, BatchConfig, BatchState, Lead, LeadOutcome } from './types';
-import { buildRegistrarPayload, type IntentoPayload, type RegistrarPayload, type ResultadoPayload } from './wire';
+import { buildRegistrarPayload, dbMethodCode, urlPerfilOf, type IntentoPayload, type RegistrarPayload, type ResultadoPayload } from './wire';
 
 interface Base {
   ok: boolean;
@@ -66,7 +66,8 @@ export class BatchRecorder {
     const payload: IntentoPayload = {
       idRegistro,
       proveedor: a.providerId,
-      metodo: a.method,
+      // LinkedIn lookups are stored as `perfil` and without their link: see `dbMethodCode`.
+      metodo: dbMethodCode(a.method),
       resultado: a.result,
       posicion: a.position,
       candidatos: a.candidateCount,
@@ -77,7 +78,7 @@ export class BatchRecorder {
       codigoHttp: a.httpCode,
       errorTexto: a.errorText,
       idConsulta: a.idConsulta,
-      urlPerfil: a.profileUrl,
+      urlPerfil: urlPerfilOf(a.method, a.profileUrl),
     };
     this.enqueue(() => this.api.registrarIntento(payload));
   }
@@ -89,11 +90,11 @@ export class BatchRecorder {
       idRegistro,
       proveedor: o.providerId,
       resultado: o.result,
-      metodo: o.method,
+      metodo: o.method ? dbMethodCode(o.method) : null,
       confianza: o.confidence,
       credito: o.credits,
       idConsulta: o.idConsulta,
-      urlPerfil: o.profileUrl,
+      urlPerfil: urlPerfilOf(o.method, o.profileUrl),
       esRevisadoManual: o.manuallyReviewed,
     };
     this.enqueue(() => this.api.registrarResultado(payload));

@@ -158,6 +158,58 @@ export function normalizeEmail(raw: string | null | undefined): Normalized {
   return ok ? { value: text, reason: null } : { value: null, reason: 'Email con formato inválido' };
 }
 
+// ---------- LinkedIn profile links ----------
+
+const LINKEDIN_SLUG = /^[\p{L}\p{N}_%.-]{1,100}$/u;
+const LINKEDIN_MAX = 200;
+
+/** Host of LinkedIn: `linkedin.com` or any subdomain (`pe.linkedin.com`, `www.linkedin.com`). */
+const isLinkedinHost = (host: string) => host === 'linkedin.com' || host.endsWith('.linkedin.com');
+
+function parseLinkedinPerson(text: string): { slug: string; hasExtras: boolean } | { reason: string } {
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return { reason: 'El enlace de LinkedIn no es válido' };
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return { reason: 'El enlace de LinkedIn debe empezar con https://' };
+  if (url.username || url.password || !isLinkedinHost(url.hostname.toLowerCase())) return { reason: 'El enlace debe ser de linkedin.com' };
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (parts[0]?.toLowerCase() !== 'in') return { reason: 'Usa el enlace del perfil de una persona: linkedin.com/in/nombre' };
+  if (parts.length !== 2) return { reason: 'Usa solo el enlace del perfil, sin secciones: linkedin.com/in/nombre' };
+  if (!LINKEDIN_SLUG.test(parts[1])) return { reason: 'El nombre de usuario del enlace de LinkedIn no es válido' };
+  return { slug: parts[1].toLowerCase(), hasExtras: url.search !== '' || url.hash !== '' };
+}
+
+/**
+ * Person profile link of LinkedIn to `https://www.linkedin.com/in/<slug>`: lower case, without query, hash or trailing slash,
+ * with or without scheme or `www`. Company pages, other paths and other hosts are rejected.
+ */
+export function normalizeLinkedinUrl(raw: string | null | undefined): Normalized {
+  const text = (raw ?? '').trim().replace(/^<|>$/g, '').trim();
+  if (text === '') return { value: null, reason: null };
+  const parsed = parseLinkedinPerson(text);
+  if ('reason' in parsed) return { value: null, reason: parsed.reason };
+  return { value: `https://www.linkedin.com/in/${parsed.slug}`, reason: null };
+}
+
+/**
+ * Strict check used by the local server before it forwards a link: a LinkedIn person profile, at most 200 characters,
+ * no query, no hash, no credentials.
+ */
+export function isLinkedinPersonUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > LINKEDIN_MAX || value.trim() !== value) return false;
+  const parsed = parseLinkedinPerson(value);
+  return !('reason' in parsed) && !parsed.hasExtras;
+}
+
+/** Username of a profile link, whatever the host (providers answer with their own copies of the link); null when there is none. */
+export function linkedinSlug(raw: string | null | undefined): string | null {
+  const match = /\/in\/([^/?#\s]+)/i.exec(raw ?? '');
+  return match ? match[1].toLowerCase() : null;
+}
+
 // ---------- Masks (contact data is shown masked by default) ----------
 
 const BULLET = '•';

@@ -1,6 +1,8 @@
-// The real transport and clock of the batch: calls the provider through the dev proxy (which adds the credentials)
+// The real transport and clock of the batch: calls the provider through the dev proxy (which adds the credentials,
+// or the tester's own key from the header)
 // and waits with real timers. The engine receives these as plain functions, so tests replace them.
 
+import { providerFetch } from '../keys/fetch';
 import { adapterOf } from './providers';
 import type { ProviderRequest, Transport, TransportResponse } from './types';
 
@@ -18,7 +20,7 @@ export const liveTransport: Transport = async (providerId, req) => {
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   const started = performance.now();
   try {
-    const res = await fetch(requestUrl(adapter.proxyPrefix, req), {
+    const res = await providerFetch(providerId, requestUrl(adapter.proxyPrefix, req), {
       method: req.method,
       headers: { Accept: 'application/json', ...(req.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       ...(req.body !== undefined ? { body: JSON.stringify(req.body) } : {}),

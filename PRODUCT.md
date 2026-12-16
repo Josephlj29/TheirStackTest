@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-React (requested by the user). Delegated details: Vite + TypeScript, no UI kit; a Vite dev-server proxy forwards `/api/*` to `https://api.theirstack.com` and injects the API key from `.env` (`THEIRSTACK_API_KEY`), so the key never reaches the browser. Temporary location: the user's Desktop; it will be moved later.
+React (requested by the user). Delegated details: Vite + TypeScript, no UI kit; a Vite dev-server proxy forwards `/api/*` to `https://api.theirstack.com` and injects the API key from `.env` (`THEIRSTACK_API_KEY`), so keys held by the server never reach the browser; keys a tester enters in Configuración stay in that tester's browser and only go to the local server (header `x-integra-clave`), never to the database, history or exports. Temporary location: the user's Desktop; it will be moved later.
 
 ## Users
 

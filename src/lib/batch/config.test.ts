@@ -9,8 +9,8 @@ describe('defaultConfig', () => {
     expect(c.pilot).toEqual({ kind: 'first', n: 10 });
     expect(c.providers.enrichlayer.requestsPerMinute).toBe(2);
     expect(c.providers.crustdata.requestsPerMinute).toBe(5);
-    expect(c.providers.enrichlayer.methods).toEqual(['celular', 'email', 'nombre_empresa', 'nombre_pais']);
-    expect(c.providers.crustdata.methods).toEqual(['email', 'nombre_pais']);
+    expect(c.providers.enrichlayer.methods).toEqual(['linkedin', 'celular', 'email', 'nombre_empresa', 'nombre_pais']);
+    expect(c.providers.crustdata.methods).toEqual(['linkedin', 'email', 'nombre_pais']);
     expect(c.providers.enrichlayer.fetchProfile).toBe(true);
     expect(c.providers.enrichlayer.maxCandidates).toBe(3);
   });

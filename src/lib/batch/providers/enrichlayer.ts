@@ -5,8 +5,9 @@
 // with `similarity_checks=skip` (as the spec says, to avoid charges on null results), so the similarity is
 // computed here instead.
 
+import { linkedinSlug } from '../normalize';
 import { profileIdentity } from '../profile';
-import type { Candidate, ErrorAction, Lead, MethodDefinition, ParsedLookup, ProviderAdapter } from '../types';
+import type { Candidate, ErrorAction, Lead, MethodDefinition, ParsedLookup, ProviderAdapter, ProviderRequest } from '../types';
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -29,6 +30,27 @@ function candidate(url: string | null, profile: unknown, scores: Candidate['prov
 
 const firstToken = (text: string) => text.trim().split(/\s+/)[0] ?? '';
 const fullSurname = (l: Lead) => [l.lastName, l.secondLastName].filter(Boolean).join(' ');
+
+/** The full-profile request: also the LinkedIn lookup itself, because its answer already is the profile. */
+const profileRequest = (url: string): ProviderRequest => ({ method: 'GET', path: '/api/v2/profile', query: { profile_url: url, skills: 'include' } });
+
+// A profile link needs no resolving: the profile endpoint answers with the whole profile (404 when the link has none).
+const linkedin: MethodDefinition = {
+  code: 'linkedin',
+  label: 'URL de LinkedIn',
+  batchSize: 1,
+  cost: { hit: 1, miss: 0, profileBundled: 0 },
+  applicable: (l) => !!l.linkedinUrl,
+  buildRequest: ([lead]) => profileRequest(lead.linkedinUrl ?? ''),
+  parseCandidates: (body, leads): ParsedLookup[] =>
+    leads.map((lead) => {
+      if (!isRec(body) || Object.keys(body).length === 0) return { candidates: [] };
+      const c = candidate(lead.linkedinUrl ?? null, body);
+      const answered = str(body.public_identifier)?.toLowerCase() ?? null;
+      c.urlMatched = answered !== null && answered === linkedinSlug(lead.linkedinUrl);
+      return { candidates: [c] };
+    }),
+};
 
 const celular: MethodDefinition = {
   code: 'celular',
@@ -148,15 +170,11 @@ export const enrichlayerAdapter: ProviderAdapter = {
   id: 'enrichlayer',
   name: 'EnrichLayer',
   proxyPrefix: '/api-enrichlayer',
-  methods: [celular, email, nombreEmpresa, nombrePais],
+  methods: [linkedin, celular, email, nombreEmpresa, nombrePais],
   profileBatchSize: 1,
   profileCost: 1,
   costHeader: null,
-  buildProfileRequest: ([target]) => ({
-    method: 'GET',
-    path: '/api/v2/profile',
-    query: { profile_url: target.profileUrl ?? '', skills: 'include' },
-  }),
+  buildProfileRequest: ([target]) => profileRequest(target.profileUrl ?? ''),
   parseProfiles: (body, targets) => targets.map((_, i) => (i === 0 && isRec(body) ? body : null)),
   balanceRequest: { method: 'GET', path: '/api/v2/credit-balance' },
   readBalance: (body) => (isRec(body) ? num(body.credit_balance) : null),

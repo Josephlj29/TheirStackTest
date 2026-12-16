@@ -1,10 +1,12 @@
 // Spanish labels of the batch vocabulary, in the tester's words.
 
+import { PROVIDER_NAMES } from './config';
 import type { BatchState, LookupMethod, MethodCode, ProviderCode, ResultCode } from './types';
 
-export const PROVIDER_LABEL: Record<ProviderCode, string> = { enrichlayer: 'EnrichLayer', crustdata: 'Crustdata' };
+export const PROVIDER_LABEL: Record<ProviderCode, string> = PROVIDER_NAMES;
 
 export const METHOD_LABEL: Record<MethodCode, string> = {
+  linkedin: 'URL de LinkedIn',
   celular: 'Celular',
   email: 'Email',
   nombre_empresa: 'Nombre y empresa',
@@ -13,6 +15,7 @@ export const METHOD_LABEL: Record<MethodCode, string> = {
 };
 
 export const LOOKUP_LABEL: Record<LookupMethod, string> = {
+  linkedin: 'URL de LinkedIn',
   celular: 'Celular',
   email: 'Email',
   nombre_empresa: 'Nombre y empresa',

@@ -4,7 +4,7 @@
 // OpenAPI is available). Everything fictional: example.com links, no real people, no contact data.
 
 import { generateSynthetic, hashString, mulberry32, type Rng } from '../mock/synthetic';
-import { normalizeText } from './normalize';
+import { linkedinSlug, normalizeText } from './normalize';
 import type { Lead, ProviderCode, ProviderRequest, Transport, TransportResponse } from './types';
 
 type Schema = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -19,9 +19,12 @@ export interface SimulationOptions {
 
 /** Share of lookups that find someone, per provider and method. */
 const HIT_RATE: Record<ProviderCode, Record<string, number>> = {
-  enrichlayer: { celular: 0.25, email: 0.35, nombre_empresa: 0.45, nombre_pais: 0.3 },
-  crustdata: { email: 0.4, nombre_pais: 0.3 },
+  peopledatalabs: {}, lusha: {},
+  enrichlayer: { linkedin: 0.7, celular: 0.25, email: 0.35, nombre_empresa: 0.45, nombre_pais: 0.3 },
+  crustdata: { linkedin: 0.6, email: 0.4, nombre_pais: 0.3 },
 };
+/** A profile link that answers with a profile living under another username (the person renamed it): it needs review. */
+const RENAMED_LINK = 0.1;
 /** A phone or email hit that belongs to somebody else (shared numbers, old addresses). */
 const WRONG_PERSON = 0.1;
 /** Name + company returns the closest match: this share of its hits is a different person. */
@@ -179,7 +182,10 @@ export function createSimulatedTransport(leads: Lead[], seed: number, options: S
   const byEmail = new Map<string, Lead>();
   const byNameCompany = new Map<string, Lead>();
   const byNameCountry = new Map<string, Lead>();
+  const byLinkedin = new Map<string, Lead>();
   for (const l of leads) {
+    const link = linkedinSlug(l.linkedinUrl);
+    if (link) byLinkedin.set(link, l);
     if (l.phone) byPhone.set(l.phone, l);
     if (l.email) byEmail.set(l.email.toLowerCase(), l);
     const sur = normalizeText(l.lastName);
@@ -304,8 +310,15 @@ export function createSimulatedTransport(leads: Lead[], seed: number, options: S
       }
       case '/api/v2/profile': {
         const id = byUrl.get(q.profile_url ?? '');
-        if (!id) return miss();
-        return { status: 200, body: elProfile(id, q.profile_url ?? '', mulberry32(hashString(`${seed}|perfil|${q.profile_url}`))) };
+        if (id) return { status: 200, body: elProfile(id, q.profile_url ?? '', mulberry32(hashString(`${seed}|perfil|${q.profile_url}`))) };
+        // A lookup by the link of the lead: the profile endpoint is the lookup.
+        const asked = linkedinSlug(q.profile_url);
+        const lead = asked ? byLinkedin.get(asked) : undefined;
+        if (!lead || !asked) return miss();
+        const rng = rngFor('enrichlayer', 'linkedin', lead);
+        if (rng() >= HIT_RATE.enrichlayer.linkedin) return miss();
+        const renamed = rng() < RENAMED_LINK;
+        return { status: 200, body: { ...elProfile(identityOf(lead), q.profile_url ?? '', rng), public_identifier: renamed ? `${asked}-2` : asked } };
       }
       default:
         return miss();
@@ -353,6 +366,25 @@ export function createSimulatedTransport(leads: Lead[], seed: number, options: S
       });
       return { status: 200, body: { profiles, next_cursor: null, total_count: profiles.length }, headers: cost };
     }
+    if (req.path === '/person/enrich' && Array.isArray(body.professional_network_profile_urls)) {
+      const rows = (body.professional_network_profile_urls as string[]).map((url) => {
+        const none = { matched_on: url, match_type: 'professional_network_profile_url', match_status: 'not_found', matches: [] };
+        const asked = linkedinSlug(url);
+        const lead = asked ? byLinkedin.get(asked) : undefined;
+        if (!lead || !asked) return none;
+        const rng = rngFor('crustdata', 'linkedin', lead);
+        if (rng() >= HIT_RATE.crustdata.linkedin) return none;
+        const id = identityOf(lead);
+        const personId = personIdFor(id, lead.idOportunidad);
+        byPersonId.set(personId, id);
+        const renamed = rng() < RENAMED_LINK;
+        const person = cdPerson(id, personId, rng);
+        // Fictional host, like every simulated link; only the username is compared.
+        const social_handles = { professional_network_identifier: { profile_url: `https://example.com/in/${renamed ? `${asked}-2` : asked}` } };
+        return { matched_on: url, match_type: 'professional_network_profile_url', match_status: 'matched', matches: [{ confidence_score: 1, person_data: { ...person, social_handles } }] };
+      });
+      return { status: 200, body: rows, headers: cost };
+    }
     if (req.path === '/person/enrich') {
       const ids = Array.isArray(body.crustdata_person_ids) ? (body.crustdata_person_ids as number[]) : [];
       const rows = ids.map((personId) => {
@@ -370,7 +402,21 @@ export function createSimulatedTransport(leads: Lead[], seed: number, options: S
     const rng = mulberry32(hashString(`${seed}|delay|${req.path}|${JSON.stringify(req.query ?? req.body ?? '')}`));
     const ms = Math.round(minDelay + rng() * Math.max(0, maxDelay - minDelay));
     if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
-    const a = providerId === 'enrichlayer' ? enrichlayer(req) : crustdata(req);
+    function single(): Answer {
+      const body=objOf(req.body), c=objOf(Array.isArray(body.contacts)?body.contacts[0]:body);
+      const link=linkedinSlug(String(c.profile ?? c.linkedinUrl ?? ''));
+      const byLink=link?byLinkedin.get(link):undefined;
+      const lead=byLink ?? leads.find(l => (l.email && l.email===c.email) || (l.phone && l.phone===c.phone) ||
+        (l.company && (l.company===c.companyName || l.company===c.company) && (c.firstName===l.firstName && c.lastName===[l.lastName,l.secondLastName].filter(Boolean).join(' ') || c.name===[l.firstName,l.lastName,l.secondLastName].filter(Boolean).join(' '))));
+      const hit=lead && (byLink ? rngFor(providerId,'linkedin',lead)()<0.7 : rngFor(providerId,'profesional',lead)()<0.5);
+      if(!hit) return providerId==='lusha'?{status:200,body:{results:[{error:{code:'NOT_FOUND'}}],billing:{creditsCharged:0}}}:miss();
+      const i=identityOf(lead);
+      const linkedinUrl=byLink?lead.linkedinUrl:undefined;
+      return providerId==='lusha'?{status:200,body:{results:[{firstName:i.first,lastName:i.last,jobTitle:{title:i.title},company:{name:i.company},location:{country:COUNTRY_NAME[i.country]},...(linkedinUrl?{socialLinks:{linkedin:linkedinUrl}}:{})}],billing:{creditsCharged:0}}}:
+        {status:200,body:{status:200,likelihood:9,matched:byLink?['profile']:['email','phone','company'],data:{full_name:i.name,job_title:i.title,job_company_name:i.company,location_country:COUNTRY_NAME[i.country],...(linkedinUrl?{linkedin_url:linkedinUrl}:{})}}};
+    }
+    const objOf=(v:unknown):Rec=>isRec(v)?v:{};
+    const a = providerId==='enrichlayer'?enrichlayer(req):providerId==='crustdata'?crustdata(req):single();
     const headers = Object.fromEntries(Object.entries(a.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
     const response: TransportResponse = { status: a.status, body: a.body, header: (n) => headers[n.toLowerCase()] ?? null, ms };
     return response;

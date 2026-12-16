@@ -4,15 +4,16 @@
 export type CountryCode = 'PE' | 'CO' | 'MX';
 
 /** Providers that offer person data (TheirStack has none). */
-export type ProviderCode = 'enrichlayer' | 'crustdata';
+export type ProviderCode = 'enrichlayer' | 'crustdata' | 'peopledatalabs' | 'lusha';
 
 /** Lookup methods of the cascade, in their default order. `perfil` is the full-profile fetch. */
-export type MethodCode = 'celular' | 'email' | 'nombre_empresa' | 'nombre_pais' | 'perfil';
+export type MethodCode = 'linkedin' | 'celular' | 'email' | 'nombre_empresa' | 'nombre_pais' | 'perfil';
 
 /** Methods that look a person up (everything except `perfil`). */
 export type LookupMethod = Exclude<MethodCode, 'perfil'>;
 
-export const LOOKUP_METHODS: LookupMethod[] = ['celular', 'email', 'nombre_empresa', 'nombre_pais'];
+/** `linkedin` goes first: a profile link is the strongest identifier. */
+export const LOOKUP_METHODS: LookupMethod[] = ['linkedin', 'celular', 'email', 'nombre_empresa', 'nombre_pais'];
 
 export type ResultCode = 'encontrado' | 'requiere_revision' | 'no_encontrado' | 'error' | 'omitido';
 
@@ -38,6 +39,11 @@ export interface Lead {
   company: string;
   jobTitle: string;
   segment: string | null;
+  /**
+   * `https://www.linkedin.com/in/<slug>` of the person, when known. A personal identifier like the phone and the email:
+   * it stays in memory and is never sent to the test database nor written to an export.
+   */
+  linkedinUrl?: string;
 }
 
 /** The part of a lead that is safe to keep with the results (no contact data, no name). */
@@ -49,6 +55,7 @@ export interface LeadMeta {
 
 /** A person a provider returned for a lookup. */
 export interface Candidate {
+  reviewReason?: string;
   profileUrl: string | null;
   /** Provider's own person id (Crustdata), used to fetch the profile when no URL came back. */
   personId: number | null;
@@ -62,6 +69,8 @@ export interface Candidate {
   providerScores: { name?: number; company?: number; title?: number; location?: number } | null;
   /** Full profile, when the response included it. */
   profile: unknown | null;
+  /** `linkedin` lookups: the answer is the profile of the link that was sent (same slug, or the provider matched by that link). */
+  urlMatched?: boolean;
 }
 
 /** What one request of a method returned for one lead. */
@@ -107,6 +116,7 @@ export interface MethodDefinition {
 }
 
 export interface MethodRunOptions {
+  enabledMethods?: LookupMethod[];
   /** Ask the provider to return the full profile together with the lookup, when it can. */
   fetchProfile: boolean;
   /** Candidates a name search returns at most. */
@@ -129,6 +139,11 @@ export interface ProviderAdapter {
   profileCost: number;
   /** Response header with the exact credits of a call, when the provider has one. */
   costHeader: string | null;
+  /** One call returns the available professional profile; never retry an ambiguous charge. */
+  bundledOnly?: boolean;
+  accountQuote?: { request: ProviderRequest; credits: (body: unknown) => number | null };
+  billedCredits?: (body: unknown) => number | null;
+  validateResponse?: (body: unknown) => ErrorAction | null;
   /** Free call that reads the credit balance, when the provider has one. */
   balanceRequest: ProviderRequest | null;
   readBalance: (response: unknown) => number | null;
@@ -137,7 +152,7 @@ export interface ProviderAdapter {
   /** Path stored in the saved request so the profile shows up in the Explorar history. */
   profileOperationPath: string;
   /** Type of consulta the full profile is saved as. */
-  profileSaveType: 'enrichlayer.persona' | 'crustdata.persona';
+  profileSaveType: `${ProviderCode}.persona`;
   /** Reference of the proxy, for the real transport. */
   proxyPrefix: string;
 }

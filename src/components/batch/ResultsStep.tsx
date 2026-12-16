@@ -59,7 +59,7 @@ export function ResultsStep({ title, stamp, fuente, metas, outcomes, attempts, p
 
   // ---------- Figures ----------
   const matchByProvider: Bucket[] = report.providers.map((p) => ({ key: p.providerId, label: `${PROVIDER_LABEL[p.providerId]} (${p.total})`, count: pct(p.matchRate) }));
-  const byMethod: Bucket[] = report.providers.flatMap((p) => LOOKUP_METHODS.filter((m) => p.byMethod[m] > 0 || PROVIDER_METHODS[p.providerId].includes(m)).map((m) => ({ key: `${p.providerId}-${m}`, label: `${PROVIDER_LABEL[p.providerId]} · ${LOOKUP_LABEL[m]}`, count: p.byMethod[m] })));
+  const byMethod: Bucket[] = report.providers.flatMap((p) => LOOKUP_METHODS.filter((m) => p.byMethod[m] > 0 || (m !== 'linkedin' && PROVIDER_METHODS[p.providerId].includes(m))).map((m) => ({ key: `${p.providerId}-${m}`, label: `${PROVIDER_LABEL[p.providerId]} · ${LOOKUP_LABEL[m]}`, count: p.byMethod[m] })));
   const resultTotals: Bucket[] = (['encontrado', 'requiere_revision', 'no_encontrado', 'error', 'omitido'] as ResultCode[]).map((r) => ({
     key: r,
     label: RESULT_LABEL[r],
@@ -121,7 +121,11 @@ export function ResultsStep({ title, stamp, fuente, metas, outcomes, attempts, p
           </div>
         </div>
         {report.providers.every((p) => p.completeness === null) ? (
-          <p className="cell-sub batch-empty">Los perfiles completos no están en memoria. Para medir su completitud, ejecuta el lote en esta sesión o activa «Traer el perfil completo al encontrar».</p>
+          <p className="cell-sub batch-empty">
+            {leads === null
+              ? 'Este resumen no carga las fichas guardadas. Para consultar una ficha registrada, selecciona «Ver ficha» y luego «Ver perfil». No se vuelve a consultar al proveedor.'
+              : 'Todavía no hay fichas completas en esta sesión para medir su completitud.'}
+          </p>
         ) : (
           <div className="table-scroll">
             <table>

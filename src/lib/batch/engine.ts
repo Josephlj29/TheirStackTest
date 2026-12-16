@@ -3,9 +3,10 @@
 // request (attempt) and the final outcome.
 //
 // Everything outside the engine is injected (`transport`, `now`, `sleep`, `saveProfile`), so tests run it with a fake
-// network and a fake clock. Providers run in parallel; inside one provider requests are sequential and paced
+// network and a fake clock. Providers run in sequence; inside one provider requests are sequential and paced
 // by a sliding window of requests per minute.
 
+import { PROVIDER_CODES } from './config';
 import { lookupCredits, maxRequestCredits, round3 } from './cost';
 import { decide, shouldContinueAfterReview, type Decision } from './match';
 import { maskInText } from './normalize';
@@ -29,9 +30,11 @@ import type {
   TransportResponse,
 } from './types';
 
-export type StopReason = 'sin_creditos' | 'tope' | 'clave' | 'cancelado';
+export type StopReason = 'sin_creditos' | 'tope' | 'clave' | 'cancelado' | 'tarifa' | 'cargo_incierto';
 
 export const STOP_TEXT: Record<StopReason, string> = {
+  tarifa: 'No se pudo verificar la tarifa del plan; no se hicieron búsquedas.',
+  cargo_incierto: 'Cargo sin confirmar. Se detuvo el proveedor; verifica el consumo en su panel.',
   sin_creditos: 'Se acabaron los créditos de este proveedor.',
   tope: 'Se alcanzó el tope de créditos de este proveedor.',
   clave: 'El servicio no aceptó la clave de este proveedor.',
@@ -61,6 +64,8 @@ export type EngineEvent =
 export interface SaveProfileArgs {
   providerId: ProviderCode;
   idOportunidad: number;
+  /** Method that found the person; a LinkedIn lookup must not store the link it was given. */
+  method: LookupMethod;
   operationPath: string;
   saveType: ProviderAdapter['profileSaveType'];
   /** Request parameters of the fetch (a profile link or a provider id; never contact data). */
@@ -188,16 +193,19 @@ export function runBatch(leads: Lead[], cfg: BatchConfig, adapters: ProviderAdap
   const sink: Sink = {
     outcomes: [],
     attempts: [],
-    totals: {
-      enrichlayer: { providerId: 'enrichlayer', total: 0, processed: 0, credits: 0, creditsMeasured: false, requests: 0, stopReason: null, counts: emptyCounts() },
-      crustdata: { providerId: 'crustdata', total: 0, processed: 0, credits: 0, creditsMeasured: false, requests: 0, stopReason: null, counts: emptyCounts() },
-    },
+    totals: Object.fromEntries(PROVIDER_CODES.map(providerId => [providerId, {providerId,total:0,processed:0,credits:0,creditsMeasured:false,requests:0,stopReason:null,counts:emptyCounts()}])) as Record<ProviderCode,ProviderTotals>,
   };
 
   const promise = (async (): Promise<RunSummary> => {
     await Promise.resolve();
     const active = adapters.filter((a) => cfg.providers[a.id]?.enabled);
-    await Promise.all(active.map((a) => new ProviderRun(a, leads, cfg, deps, ctl, sink, emit).run()));
+    const accepted = new Set<number>();
+    for (const a of active) {
+      if (ctl.cancelled) break;
+      const start = sink.outcomes.length;
+      await new ProviderRun(a, leads, cfg, deps, ctl, sink, emit).run(accepted);
+      for (const o of sink.outcomes.slice(start)) if(o.result==='encontrado') accepted.add(o.idOportunidad);
+    }
     emit({ type: 'done', cancelled: ctl.cancelled });
     return { outcomes: sink.outcomes, attempts: sink.attempts, providers: sink.totals, cancelled: ctl.cancelled };
   })();
@@ -218,6 +226,7 @@ class ProviderRun {
   private balanceStart: number | null = null;
   private creditsBase = 0;
   private estimatedSince = 0;
+  private quote: number | null = null;
   private lastCheckpointRequests = 0;
 
   constructor(
@@ -234,18 +243,30 @@ class ProviderRun {
     this.methods = adapter.methods.filter((m) => this.pc.methods.includes(m.code));
     this.totals = sink.totals[adapter.id];
     this.limiter = this.simulated ? null : new Limiter(Math.max(1, this.pc.requestsPerMinute), deps, ctl);
-    this.exactCost = adapter.costHeader !== null;
+    this.exactCost = adapter.costHeader !== null || !!adapter.billedCredits;
     this.usesBalance = !this.simulated && !this.exactCost && adapter.balanceRequest !== null;
   }
 
-  async run(): Promise<void> {
+  async run(accepted: ReadonlySet<number>): Promise<void> {
     this.totals.total = this.leads.length;
     this.totals.creditsMeasured = !this.simulated && this.exactCost;
     const chunkSize = Math.max(1, ...this.methods.map((m) => m.batchSize));
     try {
       await this.ctl.gate();
-      if (this.usesBalance) this.balanceStart = await this.readBalance(true);
-      for (const chunk of chunks(this.leads, chunkSize)) await this.processChunk(chunk);
+      const pending = this.leads.filter(l=>!accepted.has(l.idOportunidad));
+      for (const lead of this.leads.filter(l=>accepted.has(l.idOportunidad))) {
+        await this.finalize({lead,attempts:[],done:false,hadError:false,found:null,review:null,note:null},'omitido',{reason:'Otro proveedor ya encontró la ficha.'});
+      }
+      const eligible=pending.some(l=>this.methods.some(m=>m.applicable(l)));
+      if (eligible && this.usesBalance) this.balanceStart = await this.readBalance(true);
+      if (eligible && !this.simulated && this.adapter.accountQuote) {
+        try {
+          const r=await this.deps.transport(this.adapter.id,this.adapter.accountQuote.request);
+          this.quote=r.status===200?this.adapter.accountQuote.credits(r.body):null;
+        } catch { this.quote=null; }
+        if(this.quote===null)this.stopProvider('tarifa');
+      }
+      for (const chunk of chunks(pending, chunkSize)) await this.processChunk(chunk);
     } catch (e) {
       if (!(e instanceof Cancelled)) throw e;
       this.stopProvider('cancelado');
@@ -330,14 +351,17 @@ class ProviderRun {
       try {
         resp = await this.deps.transport(this.adapter.id, req);
       } catch {
-        if (++retries > 2) return { kind: 'fail', action: 'error', status: 0, resp: null };
+        if (this.adapter.bundledOnly || ++retries > 2) return { kind: 'fail', action: 'error', status: 0, resp: null };
         await this.deps.sleep(1000 * 2 ** (retries - 1), this.ctl.abort.signal);
         continue;
       }
       this.totals.requests++;
       if (this.usesBalance && this.totals.requests % 10 === 0) await this.checkpoint(true);
 
-      if (resp.status >= 200 && resp.status < 300) return { kind: 'ok', resp };
+      if (resp.status >= 200 && resp.status < 300) {
+        const action=this.adapter.validateResponse?.(resp.body);
+        return action ? {kind:'fail',action,status:resp.status,resp} : {kind:'ok',resp};
+      }
       const action = this.adapter.classifyError(resp.status, resp.body);
       if (action === 'throttle') {
         if (++throttles > 4) return { kind: 'fail', action, status: resp.status, resp };
@@ -357,6 +381,7 @@ class ProviderRun {
 
   /** Credits of one call from the provider's cost header; null when the provider has none or it is missing. */
   private headerCredits(resp: TransportResponse): number | null {
+    if (this.adapter.billedCredits) return this.adapter.billedCredits(resp.body);
     if (!this.adapter.costHeader) return null;
     const raw = resp.header(this.adapter.costHeader);
     const n = raw === null ? NaN : Number(raw);
@@ -427,6 +452,7 @@ class ProviderRun {
       idConsulta = await this.deps.saveProfile({
         providerId: this.adapter.id,
         idOportunidad: s.lead.idOportunidad,
+        method: found.method,
         operationPath: this.adapter.profileOperationPath,
         saveType: this.adapter.profileSaveType,
         params: (req.method === 'GET' ? req.query : (req.body as Record<string, unknown>)) ?? {},
@@ -462,6 +488,7 @@ class ProviderRun {
   /** The cascade ended for this lead without a match (or was cut short): say why. */
   private async finalizeEnd(s: LeadState) {
     if (s.review) return this.finalizeReview(s);
+    if(this.adapter.bundledOnly && s.hadError) return this.finalize(s,'error',{reason:this.stop?STOP_TEXT[this.stop]:'El proveedor no confirmó un resultado.'});
     if (this.stop && this.stop !== 'cancelado') return this.finalize(s, 'omitido', { reason: STOP_TEXT[this.stop] });
     if (s.hadError) return this.finalize(s, 'error', { reason: 'No se pudo completar la búsqueda.' });
     const ran = s.attempts.filter((a) => a.result !== 'omitido');
@@ -481,8 +508,13 @@ class ProviderRun {
       if (this.stop || states.every((s) => s.done)) break;
       const runnable: LeadState[] = [];
       for (const s of states.filter((x) => !x.done)) {
+        // A one-pass adapter already submitted all enabled identifiers; a miss is final.
+        if (this.adapter.bundledOnly && s.attempts.some(a => a.result!=='omitido')) continue;
         if (this.disabled.has(method.code)) this.newAttempt(s, method.code, 'omitido', { errorText: 'Tu plan no incluye esta consulta.' });
-        else if (!method.applicable(s.lead)) this.newAttempt(s, method.code, 'omitido', { errorText: 'Sin datos para este método.' });
+        // A lead without a profile link has nothing to say about this step: it leaves no "skipped" attempt behind.
+        else if (!method.applicable(s.lead)) {
+          if (method.code !== 'linkedin') this.newAttempt(s, method.code, 'omitido', { errorText: 'Sin datos para este método.' });
+        }
         else runnable.push(s);
       }
       for (const group of chunks(runnable, method.batchSize)) {
@@ -503,8 +535,8 @@ class ProviderRun {
   private async runLookup(method: MethodDefinition, group: LeadState[], methodIndex: number) {
     const fetchProfile = this.pc.fetchProfile;
     const leads = group.map((s) => s.lead);
-    const req = method.buildRequest(leads, { fetchProfile, maxCandidates: this.pc.maxCandidates });
-    if (this.wouldExceedCap(maxRequestCredits(method, group.length, this.pc.maxCandidates, fetchProfile))) {
+    const req = method.buildRequest(leads, { fetchProfile, maxCandidates: this.pc.maxCandidates, enabledMethods: this.pc.methods });
+    if (this.wouldExceedCap(this.quote ?? maxRequestCredits(method, group.length, this.pc.maxCandidates, fetchProfile))) {
       this.stopProvider('tope');
       return;
     }
@@ -533,7 +565,7 @@ class ProviderRun {
     const attempts: AttemptRecord[] = [];
     group.forEach((s, i) => {
       const n = parsed[i].candidates.length;
-            const credits = this.simulated ? 0 : requestCredits !== null ? (n > 0 && matched > 0 ? round3(requestCredits / matched) : 0) : lookupCredits(method, n, fetchProfile);
+      const credits = this.simulated ? 0 : requestCredits !== null ? (group.length===1 ? requestCredits : n>0 && matched>0 ? round3(requestCredits/matched) : 0) : lookupCredits(method,n,fetchProfile);
       const a = this.newAttempt(s, method.code, n > 0 ? 'encontrado' : 'no_encontrado', {
         candidateCount: n,
         credits,
@@ -558,6 +590,10 @@ class ProviderRun {
     group.forEach((s, i) => {
       const attempt = attempts[i];
       const decision = decide(s.lead, method.code, parsed[i].candidates);
+      if(decision.best?.candidate.reviewReason) {
+        decision.result='requiere_revision';
+        decision.reason=decision.best.candidate.reviewReason;
+      }
       attempt.result = decision.result;
       attempt.confidence = decision.confidence;
       attempt.profileUrl = decision.best?.candidate.profileUrl ?? null;
@@ -588,7 +624,15 @@ class ProviderRun {
   /** Records a failed request for every lead of the group and reacts to it. */
   private failGroup(method: MethodDefinition, group: LeadState[], sent: Extract<Sent, { kind: 'fail' }>) {
     const ms = sent.resp?.ms ?? null;
-    const base = { durationMs: ms, httpCode: sent.status || null };
+    const measured=sent.resp && this.adapter.billedCredits?.(sent.resp.body);
+    const uncertain=!!this.adapter.bundledOnly && (sent.status===0 || sent.status>=500 || sent.status===200 && sent.action==='error');
+    const estimated=measured==null && uncertain;
+    const charged=this.simulated?0:measured ?? (sent.status===200 && this.adapter.id==='peopledatalabs'?1:0);
+    if(uncertain && measured==null) this.totals.creditsMeasured=false;
+    this.addCredits(charged);
+    const base = { durationMs: ms, httpCode: sent.status || null, credits:charged, creditsEstimated:estimated };
+    if(uncertain)this.stopProvider('cargo_incierto');
+    if(this.adapter.bundledOnly) for (const s of group) s.hadError=true;
     for (const s of group) {
       switch (sent.action) {
         case 'stop_credits':

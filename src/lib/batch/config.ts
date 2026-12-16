@@ -5,20 +5,22 @@ import { LOOKUP_METHODS } from './types';
 
 /** Methods each provider can run (Crustdata has no phone lookup). */
 export const PROVIDER_METHODS: Record<ProviderCode, LookupMethod[]> = {
-  enrichlayer: ['celular', 'email', 'nombre_empresa', 'nombre_pais'],
-  crustdata: ['email', 'nombre_pais'],
+  enrichlayer: ['linkedin', 'celular', 'email', 'nombre_empresa', 'nombre_pais'],
+  crustdata: ['linkedin', 'email', 'nombre_pais'],
+  peopledatalabs: ['linkedin', 'email', 'celular', 'nombre_empresa'],
+  lusha: ['linkedin', 'email', 'nombre_empresa'],
 };
 
 /** Requests per minute allowed on the providers' entry tiers (EnrichLayer trial: 2; Crustdata starter: 5). */
-export const DEFAULT_RPM: Record<ProviderCode, number> = { enrichlayer: 2, crustdata: 5 };
+export const DEFAULT_RPM: Record<ProviderCode, number> = { enrichlayer: 2, crustdata: 5, peopledatalabs: 5, lusha: 5 };
 
-export const PROVIDER_NAMES: Record<ProviderCode, string> = { enrichlayer: 'EnrichLayer', crustdata: 'Crustdata' };
+export const PROVIDER_NAMES: Record<ProviderCode, string> = { enrichlayer: 'EnrichLayer', crustdata: 'Crustdata', peopledatalabs: 'People Data Labs', lusha: 'Lusha' };
 
-export const PROVIDER_CODES: ProviderCode[] = ['enrichlayer', 'crustdata'];
+export const PROVIDER_CODES: ProviderCode[] = ['enrichlayer', 'crustdata', 'peopledatalabs', 'lusha'];
 
 function providerDefaults(id: ProviderCode): ProviderRunConfig {
   return {
-    enabled: true,
+    enabled: id === 'enrichlayer' || id === 'crustdata',
     methods: [...PROVIDER_METHODS[id]],
     fetchProfile: true,
     maxCandidates: 3,
@@ -33,7 +35,7 @@ export function defaultConfig(): BatchConfig {
     mode: 'simulacion',
     saveSimulation: false,
     pilot: { kind: 'first', n: 10 },
-    providers: { enrichlayer: providerDefaults('enrichlayer'), crustdata: providerDefaults('crustdata') },
+    providers: { enrichlayer: providerDefaults('enrichlayer'), crustdata: providerDefaults('crustdata'), peopledatalabs: providerDefaults('peopledatalabs'), lusha: providerDefaults('lusha') },
     seed: 20260101,
   };
 }
@@ -54,7 +56,7 @@ export function defaultCreditCap(balance: number | null): number {
 }
 
 export interface ConfigContext {
-  /** Whether the server holds each provider's credentials. */
+  /** Whether a key is available for each provider (the server's or the tester's own). */
   keys: Partial<Record<ProviderCode, boolean>>;
 }
 
@@ -72,7 +74,7 @@ export function configProblems(cfg: BatchConfig, ctx: ConfigContext): string[] {
     if (!(p.requestsPerMinute >= 1)) problems.push(`${name}: las solicitudes por minuto deben ser al menos 1.`);
     if (!(Number.isInteger(p.maxCandidates) && p.maxCandidates >= 1 && p.maxCandidates <= 10)) problems.push(`${name}: los candidatos por búsqueda por nombre deben estar entre 1 y 10.`);
     if (cfg.mode === 'real') {
-      if (ctx.keys[id] !== true) problems.push(`${name}: todavía no está habilitado para consultas reales.`);
+      if (ctx.keys[id] !== true) problems.push(`${name}: falta la clave de acceso para consultas reales. Agrégala en Configuración.`);
       if (!(p.creditCap !== null && p.creditCap > 0)) problems.push(`${name}: define el tope de créditos.`);
     }
   }

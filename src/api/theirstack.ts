@@ -1,6 +1,7 @@
-// Thin client over the Vite dev proxy. The proxy adds the Authorization header,
-// so this file never sees the API key.
+// Thin client over the Vite dev proxy. The proxy adds the Authorization header: from the server's key, or from the
+// tester's own key, which travels only in the `x-integra-clave` header (see lib/keys) and is never shown or saved.
 
+import { providerFetch, storageFetch } from '../lib/keys/fetch';
 import { runMock } from '../lib/mock/executor';
 import type { MockScenario } from '../lib/mock/scenarios';
 import type { ConsultaTipo, ProviderId } from '../providers/types';
@@ -110,7 +111,7 @@ interface CallResult<T> {
 
 async function call<T>(path: string, init?: RequestInit): Promise<CallResult<T>> {
   const started = performance.now();
-  const res = await fetch(`/api${path}`, {
+  const res = await providerFetch('theirstack', `/api${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(init?.headers ?? {}) },
   });
@@ -131,7 +132,7 @@ function describeError(status: number, _body: unknown): string {
   switch (status) {
     case 401:
     case 403:
-      return 'No se pudo acceder al servicio de datos. Avisa al administrador del módulo.';
+      return 'La clave de acceso no es válida o no tiene acceso al servicio. Revisa tu clave en Configuración o avisa al administrador del módulo.';
     case 402:
       return 'No quedan créditos suficientes para esta búsqueda. Avisa al administrador del módulo.';
     case 422:
@@ -190,7 +191,7 @@ export interface ServiceStatus {
   configured: boolean;
   storageConfigured: boolean;
   /** Whether the server holds credentials for each provider. */
-  providers: Partial<Record<ProviderId, boolean>>;
+  providers: Partial<Record<ProviderId | 'peopledatalabs' | 'lusha', boolean>>;
 }
 
 export async function serviceStatus(): Promise<ServiceStatus> {
@@ -233,7 +234,7 @@ export interface SaveResult {
 /** Stores one live search (request + raw response) in the test database through the dev server. */
 export async function saveSearch(payload: SavePayload): Promise<SaveResult> {
   try {
-    const res = await fetch('/__guardar', {
+    const res = await storageFetch('/__guardar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload),

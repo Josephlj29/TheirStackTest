@@ -133,7 +133,7 @@ export function SavedLote({ id }: { id: number }) {
           <Info />
           {unfinished
             ? 'Este lote no terminó. Para continuarlo, vuelve a subir el mismo archivo de leads en un lote nuevo: los leads se reconocen por su IdOportunidad.'
-            : 'Esto es lo que quedó guardado: resultados e intentos de cada lead y, en las consultas reales, los perfiles encontrados. No se guardan celulares, emails ni nombres de los leads. Para repetirlo, vuelve a subir el mismo archivo en un lote nuevo: los leads se reconocen por su IdOportunidad.'}
+            : 'Aquí se muestran los resultados e intentos que se pudieron guardar. Si se registró una ficha real, puedes abrirla desde «Ver ficha» → «Ver perfil» sin consultar al proveedor. No se guardan celulares, emails ni nombres de los leads. Para repetirlo, vuelve a subir el mismo archivo en un lote nuevo: los leads se reconocen por su IdOportunidad.'}
         </p>
       }
     />

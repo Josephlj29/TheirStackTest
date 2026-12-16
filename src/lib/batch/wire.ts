@@ -5,8 +5,22 @@
 import { maskInText } from './normalize';
 import { LOOKUP_METHODS, type BatchConfig, type BatchState, type Lead, type MethodCode, type ProviderCode, type ResultCode } from './types';
 
-const PROVIDERS: ProviderCode[] = ['enrichlayer', 'crustdata'];
-const METHODS: MethodCode[] = [...LOOKUP_METHODS, 'perfil'];
+import { PROVIDER_CODES as PROVIDERS } from './config';
+/** The method catalog of the test database (`T_EnriquecimientoMetodo`) only knows these codes. */
+const METHODS: MethodCode[] = [...LOOKUP_METHODS.filter((m) => m !== 'linkedin'), 'perfil'];
+
+/**
+ * Code the database stores for a method. A LinkedIn lookup is stored as `perfil` (a profile fetch by link), so the catalog
+ * needs no migration; the link itself is never sent (see `urlPerfilOf`).
+ */
+export function dbMethodCode(method: MethodCode): MethodCode {
+  return method === 'linkedin' ? 'perfil' : method;
+}
+
+/** Profile link to store with an attempt or result: none for a LinkedIn lookup, whose link is the lead's own identifier. */
+export function urlPerfilOf(method: MethodCode | null, url: string | null): string | null {
+  return method === 'linkedin' ? null : url;
+}
 const RESULTS: ResultCode[] = ['encontrado', 'requiere_revision', 'no_encontrado', 'error', 'omitido'];
 const STATES: BatchState[] = ['borrador', 'en_ejecucion', 'pausado', 'completado', 'cancelado'];
 const COUNTRIES = ['PE', 'CO', 'MX'];
@@ -70,7 +84,7 @@ export function configuracionOf(cfg: BatchConfig): Record<string, unknown> {
         const p = cfg.providers[id];
         return [
           id,
-          { habilitado: p.enabled, metodos: p.methods, perfilCompleto: p.fetchProfile, candidatosMax: p.maxCandidates, topeCreditos: p.creditCap, solicitudesPorMinuto: p.requestsPerMinute },
+          { habilitado: p.enabled, metodos: [...new Set(p.methods.map(dbMethodCode))], perfilCompleto: p.fetchProfile, candidatosMax: p.maxCandidates, topeCreditos: p.creditCap, solicitudesPorMinuto: p.requestsPerMinute },
         ];
       }),
     ),

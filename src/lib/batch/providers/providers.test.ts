@@ -16,8 +16,8 @@ function method(adapter: ProviderAdapter, code: MethodDefinition['code']): Metho
 describe('EnrichLayer adapter', () => {
   const a = enrichlayerAdapter;
 
-  it('offers the four methods in cascade order', () => {
-    expect(a.methods.map((m) => m.code)).toEqual(['celular', 'email', 'nombre_empresa', 'nombre_pais']);
+  it('offers the LinkedIn link first and then the four methods in cascade order', () => {
+    expect(a.methods.map((m) => m.code)).toEqual(['linkedin', 'celular', 'email', 'nombre_empresa', 'nombre_pais']);
   });
 
   it('applicability follows the data of the lead', () => {
@@ -113,7 +113,7 @@ describe('Crustdata adapter', () => {
   const a = crustdataAdapter;
 
   it('has no phone lookup', () => {
-    expect(a.methods.map((m) => m.code)).toEqual(['email', 'nombre_pais']);
+    expect(a.methods.map((m) => m.code)).toEqual(['linkedin', 'email', 'nombre_pais']);
   });
 
   it('batches up to 25 emails per identify request', () => {

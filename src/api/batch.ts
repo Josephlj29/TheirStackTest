@@ -1,8 +1,9 @@
-// Client of the batch endpoints of the dev server (`/__lote`). The secret key never reaches the browser, and
+// Client of the batch endpoints of the dev server (`/__lote`). The storage secret never reaches the browser, and
 // no contact data of the leads is ever sent: see `lib/batch/wire.ts` for what travels.
 
 import type { BatchState, MethodCode, ProviderCode, ResultCode } from '../lib/batch/types';
 import type { IntentoPayload, RegistrarPayload, ResultadoPayload } from '../lib/batch/wire';
+import { storageFetch } from '../lib/keys/fetch';
 import { saveSearch, type SavePayload } from './theirstack';
 
 interface Base {
@@ -83,7 +84,7 @@ export type LoteOne = { status: 'ok'; detalle: LoteDetalle } | { status: 'not_co
 
 async function post<T extends Base>(path: string, body: unknown): Promise<T> {
   try {
-    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
+    const res = await storageFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
     const json = (await res.json()) as T;
     if (res.status === 503) return { ...json, ok: false, error: 'not_configured' };
     return json;
@@ -100,7 +101,7 @@ export const actualizarEstado = (idLote: number, estado: BatchState) => post<Bas
 /** Saved lotes of the last 180 days, newest first. */
 export async function listarLotes(): Promise<LoteList> {
   try {
-    const res = await fetch('/__lote', { headers: { Accept: 'application/json' } });
+    const res = await storageFetch('/__lote', { headers: { Accept: 'application/json' } });
     const json = (await res.json()) as Base & { items?: LoteItem[] };
     if (res.status === 503 || json.error === 'not_configured') return { status: 'not_configured' };
     if (!json.ok || !Array.isArray(json.items)) return { status: 'error' };
@@ -112,7 +113,7 @@ export async function listarLotes(): Promise<LoteList> {
 
 export async function obtenerLote(id: number): Promise<LoteOne> {
   try {
-    const res = await fetch(`/__lote/${id}`, { headers: { Accept: 'application/json' } });
+    const res = await storageFetch(`/__lote/${id}`, { headers: { Accept: 'application/json' } });
     const json = (await res.json()) as Base & Partial<LoteDetalle>;
     if (res.status === 503 || json.error === 'not_configured') return { status: 'not_configured' };
     if (!json.ok || !json.lote) return { status: 'error' };

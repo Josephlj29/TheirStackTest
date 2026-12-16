@@ -20,7 +20,7 @@ export interface OperationGroup {
 }
 
 /** Kinds of consulta the test database stores: TheirStack searches and profile enrichment of the catalog providers. */
-export type ConsultaTipo = 'jobs' | 'companies' | 'enrichlayer.persona' | 'enrichlayer.empresa' | 'crustdata.persona' | 'crustdata.empresa';
+export type ConsultaTipo = 'jobs' | 'companies' | 'enrichlayer.persona' | 'enrichlayer.empresa' | 'crustdata.persona' | 'crustdata.empresa' | 'peopledatalabs.persona' | 'lusha.persona';
 
 /** Catalog consulta types (the ones saved from a catalog operation). */
 export type CatalogConsultaTipo = Exclude<ConsultaTipo, 'jobs' | 'companies'>;

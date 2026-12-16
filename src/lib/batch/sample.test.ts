@@ -72,7 +72,7 @@ describe('buildSample', () => {
     expect(r.rejected.map((x) => x.reason)).toEqual([
       expect.stringMatching(/IdOportunidad/),
       expect.stringMatching(/IdOportunidad.*entero/),
-      expect.stringMatching(/celular, email ni nombre/i),
+      expect.stringMatching(/celular, email, nombre completo ni enlace/i),
     ]);
   });
 
@@ -100,7 +100,7 @@ describe('buildSample', () => {
       '4,,Oscar,Gil,,,o@x.example,PE,,,',
     ].join('\n');
     const r = buildSample(csv);
-    expect(r.coverage).toEqual({ phone: 0.5, email: 0.75, name: 1, company: 0.5 });
+    expect(r.coverage).toEqual({ phone: 0.5, email: 0.75, name: 1, company: 0.5, linkedin: 0 });
     expect(r.byCountry.map((b) => [b.label, b.count])).toEqual([
       ['Perú', 2],
       ['Colombia', 1],

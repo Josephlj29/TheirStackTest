@@ -89,12 +89,12 @@ export function companySimilarity(company: string | null | undefined, candidateC
 
 // ---------- Scoring and decision ----------
 
-const BASE: Record<LookupMethod, number> = { celular: 0.8, email: 0.85, nombre_empresa: 0.5, nombre_pais: 0.4 };
-const CAP: Record<LookupMethod, number> = { celular: 1, email: 1, nombre_empresa: 0.95, nombre_pais: 0.85 };
-const IDENTIFIER: ReadonlySet<LookupMethod> = new Set<LookupMethod>(['celular', 'email']);
+const BASE: Record<LookupMethod, number> = { linkedin: 0.9, celular: 0.8, email: 0.85, nombre_empresa: 0.5, nombre_pais: 0.4 };
+const CAP: Record<LookupMethod, number> = { linkedin: 1, celular: 1, email: 1, nombre_empresa: 0.95, nombre_pais: 0.85 };
+const IDENTIFIER: ReadonlySet<LookupMethod> = new Set<LookupMethod>(['linkedin', 'celular', 'email']);
 
 /** How reliable a method is as an identifier; a stronger one is worth trying after a doubtful hit. */
-const STRENGTH: Record<LookupMethod, number> = { celular: 4, email: 3, nombre_empresa: 2, nombre_pais: 1 };
+const STRENGTH: Record<LookupMethod, number> = { linkedin: 5, celular: 4, email: 3, nombre_empresa: 2, nombre_pais: 1 };
 
 function countryOf(c: Candidate): string | null {
   if (typeof c.country !== 'string' || c.country.trim() === '') return null;
@@ -135,6 +135,7 @@ export interface Decision {
 
 /**
  * Decides what one method's candidates mean:
+ * - LinkedIn link: the returned profile must be the one of that link (same username, or the provider matched by it);
  * - phone or email: the profile name must be consistent with the lead (or unknown, then the identifier is trusted);
  * - name + company: one strong name, and the company (or, when the company is unknown, the country) agrees;
  * - name + country: exactly one strong name from the lead's country; several, a low similarity or an unconfirmed
@@ -147,6 +148,11 @@ export function decide(lead: Lead, method: LookupMethod, candidates: Candidate[]
 
   const done = (result: Decision['result'], reason: string | null, confidence = best.confidence): Decision => ({ result, best, scored, confidence, reason });
   const sim = best.nameSimilarity;
+
+  // A profile link is trusted when the answer is the profile of that link, whatever the name says (the tester may not know it).
+  if (method === 'linkedin') {
+    return best.candidate.urlMatched === true ? done('encontrado', null) : done('requiere_revision', 'El perfil devuelto no coincide con el enlace de LinkedIn.');
+  }
 
   if (IDENTIFIER.has(method)) {
     if (sim === null || sim >= CONSISTENT) return done('encontrado', sim === null ? 'No se pudo comparar el nombre del perfil.' : null);

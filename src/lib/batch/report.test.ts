@@ -121,7 +121,7 @@ describe('buildReport', () => {
     expect(el.total).toBe(4);
     expect(el.counts).toEqual({ encontrado: 2, requiere_revision: 1, no_encontrado: 1, error: 0, omitido: 0 });
     expect(el.matchRate).toBe(0.5);
-    expect(el.byMethod).toEqual({ celular: 1, email: 1, nombre_empresa: 0, nombre_pais: 0 });
+    expect(el.byMethod).toEqual({ linkedin: 0, celular: 1, email: 1, nombre_empresa: 0, nombre_pais: 0 });
     expect(el.credits).toBe(12);
     expect(el.creditsPerFound).toBe(6);
     const cd = r.providers.find((p) => p.providerId === 'crustdata')!;

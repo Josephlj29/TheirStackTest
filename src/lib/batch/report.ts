@@ -1,10 +1,12 @@
 // Results of a batch: match rates, methods, credits, completeness of the profiles, and the CSV export.
 // Pure. The export never carries mobile or email (the leads' contact data is not even an input here).
 
+import { PROVIDER_CODES } from './config';
 import { COUNTRY_LABEL } from './normalize';
 import { LOOKUP_LABEL, METHOD_LABEL, PROVIDER_LABEL, RESULT_LABEL } from './labels';
 import { summarizeProfile, type ProfileSummary } from './profile';
 import { round3 } from './cost';
+import { urlPerfilOf } from './wire';
 import type { CountryCode, LeadMeta, LeadOutcome, LookupMethod, MethodCode, ProviderCode, ResultCode } from './types';
 import { LOOKUP_METHODS } from './types';
 
@@ -180,7 +182,7 @@ export interface ExportRow {
 /** One row per lead and provider, in the order of the sample. */
 export function exportRows(metas: LeadMeta[], outcomes: LeadOutcome[]): ExportRow[] {
   const rows: ExportRow[] = [];
-  const providerOrder: ProviderCode[] = (['enrichlayer', 'crustdata'] as ProviderCode[]).filter((id) => outcomes.some((o) => o.providerId === id));
+  const providerOrder: ProviderCode[] = PROVIDER_CODES.filter((id) => outcomes.some((o) => o.providerId === id));
   for (const m of metas) {
     for (const providerId of providerOrder) {
       const o = outcomes.find((x) => x.idOportunidad === m.idOportunidad && x.providerId === providerId);
@@ -196,7 +198,8 @@ export function exportRows(metas: LeadMeta[], outcomes: LeadOutcome[]): ExportRo
         method: o.method,
         confidence: o.confidence,
         credits: o.credits,
-        profileUrl: o.profileUrl,
+        // The link of a LinkedIn lookup is the lead's own identifier: it never goes into an export.
+        profileUrl: urlPerfilOf(o.method, o.profileUrl),
         headline: s?.headline ?? null,
         currentJob: s?.currentJob ?? null,
         company: s?.company ?? null,

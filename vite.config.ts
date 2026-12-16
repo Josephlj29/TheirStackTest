@@ -1,9 +1,13 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { singleProviderPlugin } from './src/lib/batch/onePassProxy';
+import { professionalData } from './src/lib/batch/profileOnePass';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { containsContactData, sanitizeEstado, sanitizeIntento, sanitizeRegistros, sanitizeResultado, toIntentoRpc, toResultadoRpc } from './src/lib/batch/wire';
 import { redactContact, redactParams } from './src/lib/redact';
+import { KEY_HEADER, USER_HEADER } from './src/lib/keys/constants';
+import { pickKey, pickUser } from './src/lib/keys/server';
 
 interface StorageConfig {
   url: string;
@@ -14,7 +18,7 @@ interface StorageConfig {
 
 /** TheirStack searches and profile enrichment of the catalog providers. */
 const SEARCH_TYPES = ['jobs', 'companies'];
-const PROFILE_TYPES = ['enrichlayer.persona', 'enrichlayer.empresa', 'crustdata.persona', 'crustdata.empresa'];
+const PROFILE_TYPES = ['enrichlayer.persona', 'enrichlayer.empresa', 'crustdata.persona', 'crustdata.empresa', 'peopledatalabs.persona','lusha.persona'];
 const ALL_TYPES = [...SEARCH_TYPES, ...PROFILE_TYPES];
 
 interface SavePayload {
@@ -176,8 +180,10 @@ async function readLote(cfg: StorageConfig, id: number) {
  * POST /__lote/intento, /resultado and /estado. Only the Integra key, flags, country and segment are stored:
  * anything that looks like contact data is refused or masked here, whatever the client sent.
  */
-async function handleLote(cfg: StorageConfig | null, req: IncomingMessage, res: ServerResponse) {
-  if (!cfg) return sendJson(res, 503, { ok: false, error: 'not_configured' });
+async function handleLote(baseCfg: StorageConfig | null, req: IncomingMessage, res: ServerResponse) {
+  if (!baseCfg) return sendJson(res, 503, { ok: false, error: 'not_configured' });
+  // A valid tester name from the browser replaces the configured user for this call.
+  const cfg: StorageConfig = { ...baseCfg, user: pickUser(req.headers[USER_HEADER], baseCfg.user) };
   const url = new URL(req.url ?? '/', 'http://localhost');
   const path = url.pathname.replace(/\/+$/, '') || '/';
 
@@ -309,6 +315,7 @@ function storagePlugin(cfg: StorageConfig | null): Plugin {
       server.middlewares.use('/__guardar', async (req, res) => {
         if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' });
         if (!cfg) return sendJson(res, 503, { ok: false, error: 'not_configured' });
+        const user = pickUser(req.headers[USER_HEADER], cfg.user);
 
         let payload: SavePayload;
         try {
@@ -327,7 +334,8 @@ function storagePlugin(cfg: StorageConfig | null): Plugin {
         let cuerpo: unknown = payload.cuerpo ?? {};
         let respuesta: unknown = payload.respuesta;
         if (isProfile) {
-          respuesta = redactContact(payload.respuesta);
+          respuesta = payload.tipo==='peopledatalabs.persona' || payload.tipo==='lusha.persona' ? professionalData(payload.tipo==='lusha.persona'?'lusha':'peopledatalabs',payload.respuesta) : redactContact(payload.respuesta);
+          if(payload.tipo==='peopledatalabs.persona'||payload.tipo==='lusha.persona') cuerpo={_operacion:payload.tipo==='lusha.persona'?'/v3/contacts/search':'/v5/person/enrich'};
           if (typeof cuerpo === 'object' && cuerpo !== null && !Array.isArray(cuerpo)) cuerpo = redactParams(cuerpo as Record<string, unknown>);
         }
 
@@ -339,13 +347,15 @@ function storagePlugin(cfg: StorageConfig | null): Plugin {
             p_respuestajson: respuesta,
             p_duracionms: typeof payload.duracionMs === 'number' ? Math.round(payload.duracionMs) : null,
             p_fechaejecucion: payload.fechaEjecucion ?? new Date().toISOString(),
-            p_usuario: cfg.user,
+            p_usuario: user,
           });
           const idConsulta = Number(registered.IdConsulta);
           if (!Number.isFinite(idConsulta)) throw new Error('SP_ConsultaRegistrar returned no IdConsulta');
 
+          // These lookup types store only the professional snapshot; the legacy normalizer has no mapper for them.
+          if(payload.tipo==='peopledatalabs.persona'||payload.tipo==='lusha.persona')return sendJson(res,200,{ok:true,idConsulta,esProcesada:false});
           try {
-            const processed = await callRpc(cfg, 'SP_ConsultaProcesar', { p_idconsulta: idConsulta, p_usuario: cfg.user });
+            const processed = await callRpc(cfg, 'SP_ConsultaProcesar', { p_idconsulta: idConsulta, p_usuario: user });
             const esProcesada = processed.EsProcesada === true;
             if (!esProcesada) console.error(`[guardar] consulta ${idConsulta} not processed: ${String(processed.ProcesamientoError ?? '')}`);
             return sendJson(res, 200, {
@@ -376,6 +386,7 @@ export default defineConfig(({ mode }) => {
   // loadEnv also reads process.env, so the key may come from .env or from the OS environment
   // (the EnrichLayer MCP reads the same variable name from the OS).
   const enrichLayerKey = (env.ENRICH_LAYER_API_KEY ?? '').trim();
+  const peopleKeys = {peopledatalabs:(env.PDL_API_KEY??'').trim(),lusha:(env.LUSHA_API_KEY??'').trim()};
   const crustdataKey = (env.CRUSTDATA_API_KEY ?? '').trim();
 
   const supabaseUrl = (env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
@@ -391,7 +402,7 @@ export default defineConfig(({ mode }) => {
       : null;
 
   return {
-    plugins: [react(), storagePlugin(storage)],
+    plugins: [react(), singleProviderPlugin(peopleKeys), storagePlugin(storage)],
     server: {
       port: 5180,
       proxy: {
@@ -405,8 +416,11 @@ export default defineConfig(({ mode }) => {
           proxyTimeout: 90_000,
           rewrite: (path) => path.replace(/^\/api-enrichlayer/, ''),
           configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq) => {
-              if (enrichLayerKey) proxyReq.setHeader('Authorization', `Bearer ${enrichLayerKey}`);
+            proxy.on('proxyReq', (proxyReq, req) => {
+              // The tester's own key (if any) wins over the server's; it never travels on to the provider as a header.
+              const key = pickKey(req.headers[KEY_HEADER], enrichLayerKey);
+              proxyReq.removeHeader(KEY_HEADER);
+              if (key) proxyReq.setHeader('Authorization', `Bearer ${key}`);
             });
           },
         },
@@ -417,9 +431,11 @@ export default defineConfig(({ mode }) => {
           proxyTimeout: 90_000,
           rewrite: (path) => path.replace(/^\/api-crustdata/, ''),
           configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq) => {
-              if (!crustdataKey) return;
-              proxyReq.setHeader('Authorization', `Bearer ${crustdataKey}`);
+            proxy.on('proxyReq', (proxyReq, req) => {
+              const key = pickKey(req.headers[KEY_HEADER], crustdataKey);
+              proxyReq.removeHeader(KEY_HEADER);
+              if (!key) return;
+              proxyReq.setHeader('Authorization', `Bearer ${key}`);
               // Crustdata requires the API version on every call (the balance endpoint fails without it).
               proxyReq.setHeader('x-api-version', '2025-11-01');
             });
@@ -430,8 +446,10 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api/, ''),
           configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq) => {
-              if (apiKey) proxyReq.setHeader('Authorization', `Bearer ${apiKey}`);
+            proxy.on('proxyReq', (proxyReq, req) => {
+              const key = pickKey(req.headers[KEY_HEADER], apiKey);
+              proxyReq.removeHeader(KEY_HEADER);
+              if (key) proxyReq.setHeader('Authorization', `Bearer ${key}`);
             });
           },
         },
@@ -444,7 +462,7 @@ export default defineConfig(({ mode }) => {
                 // `configured` and `storageConfigured` are kept for compatibility.
                 configured: apiKey.length > 0,
                 storageConfigured: storage !== null,
-                providers: { theirstack: apiKey.length > 0, enrichlayer: enrichLayerKey.length > 0, crustdata: crustdataKey.length > 0 },
+                providers: { theirstack: apiKey.length > 0, enrichlayer: enrichLayerKey.length > 0, crustdata: crustdataKey.length > 0, peopledatalabs: !!peopleKeys.peopledatalabs,lusha: !!peopleKeys.lusha },
               }),
             );
             return false;

@@ -14,6 +14,7 @@ import {
 } from '../api/theirstack';
 import { getHistory, type HistoryItem } from '../api/history';
 import { useHistory } from '../lib/useHistory';
+import { useProviderKeys } from '../lib/keys/store';
 import { HistoryBar, formatSavedAt } from '../components/HistoryBar';
 import { companyDistributions, jobDistributions } from '../lib/classify';
 import { DEFAULT_FILTERS, ENDPOINT, PRESETS, applyPreset, toRequestBody, type Filters, type Mode } from '../lib/filters';
@@ -88,15 +89,19 @@ interface Props {
   /** Only the active workspace shows its main area and fills the rail; the others keep their state hidden. */
   active: boolean;
   railSlot: HTMLElement | null;
-  /** Whether the server holds the provider's credentials; null while unknown. */
+  /** Whether a key is available for the provider (the server's or the tester's); null while unknown. */
   configured: boolean | null;
+  /** Opens the Configuración area, where the tester adds a key. */
+  onOpenSettings: () => void;
   /** `examples` and `synthetic` answer without calling the service: they touch neither the balance nor the test database. */
   dataMode: DataMode;
   /** Whether the test database is configured; null while unknown. */
   storageOk: boolean | null;
 }
 
-export function TheirStackWorkspace({ provider, active, railSlot, configured: keyOk, dataMode, storageOk }: Props) {
+export function TheirStackWorkspace({ provider, active, railSlot, configured: keyOk, onOpenSettings, dataMode, storageOk }: Props) {
+  /** A different key means a different account: the balance is read again. */
+  const ownKey = useProviderKeys()[provider.id]?.value ?? 'server';
   const simulated = dataMode !== 'real';
   const synthetic = dataMode === 'synthetic';
   const [mode, setMode] = useState<Mode>('jobs');
@@ -191,7 +196,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
   // The balance is a real call: it is read only in real mode.
   useEffect(() => {
     if (keyOk && !simulated) refreshCredits();
-  }, [keyOk, simulated, refreshCredits]);
+  }, [keyOk, simulated, refreshCredits, ownKey]);
 
   /** Runs after results are on screen; a newer save for the same mode supersedes an older one. */
   const save = async (m: Mode, payload: SavePayload) => {
@@ -412,6 +417,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
           onShowFields={() => setFieldsOpen(true)}
           fieldCount={fieldsState.fields?.length ?? null}
           liveDisabled={keyOk === false}
+          onOpenSettings={onOpenSettings}
           dataMode={dataMode}
           scenarios={scenarios}
           scenarioId={scenario?.id ?? ''}

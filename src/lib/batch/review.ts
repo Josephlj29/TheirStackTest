@@ -75,19 +75,21 @@ export async function acceptReview(outcome: LeadOutcome, index: number, ctx: Acc
     credits = round3(credits + base.credits);
     attempts.push(base);
 
-    if (profile && !ctx.simulated && ctx.saveProfile) {
+  }
+
+  if (profile && !ctx.simulated && ctx.saveProfile) {
       const req = ctx.adapter.buildProfileRequest([cand]);
       idConsulta = await ctx.saveProfile({
         providerId: outcome.providerId,
         idOportunidad: outcome.idOportunidad,
+        method: outcome.method && outcome.method !== 'perfil' ? outcome.method : 'nombre_pais',
         operationPath: ctx.adapter.profileOperationPath,
         saveType: ctx.adapter.profileSaveType,
         params: (req.method === 'GET' ? req.query : (req.body as Record<string, unknown>)) ?? {},
         profile,
-        durationMs: base.durationMs,
+        durationMs: attempts[0]?.durationMs ?? null,
       });
-      base.idConsulta = idConsulta;
-    }
+      if(attempts[0]) attempts[0].idConsulta=idConsulta;
   }
 
   return {

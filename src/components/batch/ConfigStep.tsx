@@ -3,11 +3,13 @@ import { fetchBalance } from '../../api/catalog';
 import { configProblems, defaultCreditCap, PROVIDER_CODES, PROVIDER_METHODS, selectPilot } from '../../lib/batch/config';
 import { balanceVerdict, creditsRange, estimateProvider, formatCredits, formatMinutes, type BalanceVerdict, type ProviderEstimate } from '../../lib/batch/estimate';
 import { LOOKUP_LABEL, PROVIDER_LABEL } from '../../lib/batch/labels';
+import { methodCostText } from '../../lib/batch/methodInfo';
 import { BATCH_ADAPTERS } from '../../lib/batch/providers';
 import type { BatchConfig, Lead, LookupMethod, ProviderCode, ProviderRunConfig } from '../../lib/batch/types';
 import { LOOKUP_METHODS } from '../../lib/batch/types';
 import { formatUsd, hasUsdPrice } from '../../lib/pricing';
 import { usePlan } from '../../lib/usePlan';
+import { isSingleProvider } from '../../lib/batch/profileOnePass';
 import { getProvider } from '../../providers/registry';
 import { SingleCombo } from '../Combo';
 import { Info, Play } from '../Icons';
@@ -23,10 +25,12 @@ interface Props {
   onCfg: (next: BatchConfig) => void;
   /** Every lead of the sample. */
   leads: Lead[];
-  /** Whether the server holds each provider's credentials (`/__key-status`). */
+  /** Whether a key is available for each provider (the server's or the tester's own). */
   keys: Partial<Record<ProviderCode, boolean>>;
   /** Whether the test database is configured; null while unknown. */
   storageOk: boolean | null;
+  /** Opens the Configuración area, where the tester adds a key. */
+  onOpenSettings: () => void;
   onRun: (request: RunRequest) => void;
   onBack: () => void;
 }
@@ -72,7 +76,7 @@ const VERDICT_TEXT: Record<BalanceVerdict, string> = {
 
 type PilotMode = 'first10' | 'all' | 'custom';
 
-export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onRun, onBack }: Props) {
+export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onOpenSettings, onRun, onBack }: Props) {
   const real = cfg.mode === 'real';
   const [pilotMode, setPilotMode] = useState<PilotMode>(cfg.pilot.kind === 'all' ? 'all' : cfg.pilot.n === 10 ? 'first10' : 'custom');
   const [customN, setCustomN] = useState(cfg.pilot.kind === 'first' && cfg.pilot.n !== 10 ? cfg.pilot.n : 25);
@@ -82,7 +86,8 @@ export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onRun, onBack }
   const [capTouched, setCapTouched] = useState<Partial<Record<ProviderCode, boolean>>>({});
   const [elPlan, setElPlan] = usePlan(getProvider('enrichlayer'));
   const [cdPlan] = usePlan(getProvider('crustdata'));
-  const plans = { enrichlayer: elPlan, crustdata: cdPlan };
+  const unknownPlan = {id:'account', label:'Según el plan', usd:0,credits:0};
+  const plans = { enrichlayer: elPlan, crustdata: cdPlan, peopledatalabs: unknownPlan, lusha: unknownPlan };
 
   const anyKey = PROVIDER_CODES.some((id) => keys[id] === true);
   const pilotLeads = useMemo(() => selectPilot(leads, cfg.pilot), [leads, cfg.pilot]);
@@ -94,6 +99,7 @@ export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onRun, onBack }
 
   /** Reads one balance: a free call, only made in real mode. */
   const readBalance = async (id: ProviderCode) => {
+    if (isSingleProvider(id)) return;
     setReading((r) => ({ ...r, [id]: true }));
     const balance = await fetchBalance(getProvider(id));
     setBalances((b) => ({ ...b, [id]: balance }));
@@ -157,6 +163,7 @@ export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onRun, onBack }
       <section className="filters batch-block" aria-label="Configuración del lote">
         <div className="batch-section">
           <h2>Nombre y modo</h2>
+          <p>Los proveedores se consultan en el orden mostrado. Una ficha aceptada detiene las búsquedas de ese lead.</p>
           <div className="batch-row">
             <div className="field batch-name">
               <label htmlFor="batch-name">Nombre del lote</label>
@@ -216,8 +223,19 @@ export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onRun, onBack }
             {real
               ? 'Real: consulta a los proveedores y gasta créditos. Antes de empezar verás cuánto puede costar.'
               : 'Simulación: no llama a ningún proveedor ni gasta créditos. Los resultados son inventados, con aciertos y fallos verosímiles.'}
-            {!anyKey && ' El modo real estará disponible cuando el administrador habilite al menos un proveedor.'}
+            {!anyKey && ' El modo real estará disponible cuando agregues la clave de al menos un proveedor. '}
+            {!anyKey && (
+              <button type="button" className="text-button" onClick={onOpenSettings}>
+                Agrega tu clave en Configuración.
+              </button>
+            )}
           </p>
+          {cfg.providers.peopledatalabs.enabled || cfg.providers.lusha.enabled ? (
+            <p className="filter-note">
+              Para guardar fichas reales de People Data Labs o Lusha, Supabase debe tener registrado el catálogo del proveedor correspondiente.
+              Una clave configurada permite seleccionar el proveedor, pero no confirma el guardado. La simulación no guarda fichas reales.
+            </p>
+          ) : null}
           {!real && (
             <label className="toggle-field">
               <input type="checkbox" checked={cfg.saveSimulation} disabled={storageOk !== true} onChange={(e) => update({ ...cfg, saveSimulation: e.target.checked })} />
@@ -242,35 +260,45 @@ export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onRun, onBack }
                   Usar en este lote
                 </label>
               </div>
-              {blocked && <p className="filter-note">Todavía no está habilitado para consultas reales. Puedes usarlo en simulación.</p>}
+              {blocked && (
+                <p className="filter-note">
+                  Falta tu clave de acceso para consultas reales. Puedes usarlo en simulación.{' '}
+                  <button type="button" className="text-button" onClick={onOpenSettings}>
+                    Agrega tu clave en Configuración.
+                  </button>
+                </p>
+              )}
               <fieldset className="batch-methods" disabled={!p.enabled || blocked}>
                 <legend>Cómo se busca a cada persona, en este orden</legend>
                 <ol>
-                  {LOOKUP_METHODS.map((m) => {
+                  {(isSingleProvider(id) ? PROVIDER_METHODS[id] : LOOKUP_METHODS).map((m) => {
                     const offered = PROVIDER_METHODS[id].includes(m);
+                    const definition = BATCH_ADAPTERS.find((a) => a.id === id)?.methods.find((x) => x.code === m);
                     return (
                       <li key={m}>
                         <label className="toggle-field">
                           <input type="checkbox" checked={offered && p.methods.includes(m)} disabled={!offered} onChange={(e) => toggleMethod(id, m, e.target.checked)} />
                           {LOOKUP_LABEL[m]}
                           {!offered && <span className="cell-sub"> · {name} no ofrece esta búsqueda</span>}
+                          {offered && definition && <span className="cell-sub"> · {methodCostText(BATCH_ADAPTERS.find((a) => a.id === id)!, definition, p.fetchProfile)}</span>}
+                          {offered && m === 'linkedin' && <span className="cell-sub"> · solo para los leads con la columna LinkedIn</span>}
                         </label>
                       </li>
                     );
                   })}
                 </ol>
-                <p className="filter-note">Se prueba cada método en orden y se detiene en el primer acierto confiable.</p>
+                <p className="filter-note">{isSingleProvider(id) ? 'Una sola búsqueda por lead. Se prioriza el enlace de LinkedIn, luego el email; sin ellos se usa el siguiente identificador disponible y habilitado. No se compran datos de contacto.' : 'Se prueba cada método en orden y se detiene en el primer acierto confiable.'}</p>
               </fieldset>
               <div className="batch-grid" aria-labelledby={`prov-${id}`}>
                 <label className="toggle-field">
-                  <input type="checkbox" checked={p.fetchProfile} disabled={!p.enabled || blocked} onChange={(e) => setProvider(id, { fetchProfile: e.target.checked })} />
-                  Traer el perfil completo al encontrar
+                  <input type="checkbox" checked={p.fetchProfile} disabled={!p.enabled || blocked || isSingleProvider(id)} onChange={(e) => setProvider(id, { fetchProfile: e.target.checked })} />
+                  {isSingleProvider(id) ? 'Ficha profesional incluida con la búsqueda' : 'Traer el perfil completo al encontrar'}
                 </label>
                 <NumberField
                   id={`cand-${id}`}
                   label="Candidatos en la búsqueda por nombre"
-                  value={p.maxCandidates}
-                  disabled={!p.enabled || blocked}
+                  value={isSingleProvider(id) ? 1 : p.maxCandidates}
+                  disabled={!p.enabled || blocked || isSingleProvider(id)}
                   help="Más candidatos cuestan más créditos."
                   onChange={(n) => setProvider(id, { maxCandidates: Math.floor(n) })}
                 />
@@ -279,7 +307,7 @@ export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onRun, onBack }
                   label="Solicitudes por minuto"
                   value={p.requestsPerMinute}
                   disabled={!p.enabled || blocked}
-                  help={id === 'enrichlayer' ? 'Las cuentas de prueba permiten 2 por minuto.' : 'En el plan inicial son 5 por minuto.'}
+                  help={id === 'enrichlayer' ? 'Las cuentas de prueba permiten 2 por minuto.' : id==='crustdata' ? 'En el plan inicial son 5 por minuto.' : 'Ajusta este límite al de tu cuenta.'}
                   onChange={(n) => setProvider(id, { requestsPerMinute: n })}
                 />
                 {real && (
@@ -347,14 +375,14 @@ export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onRun, onBack }
                   return (
                     <tr key={e.providerId}>
                       <td>{PROVIDER_LABEL[e.providerId]}</td>
-                      <td className="num">{creditsRange(e)}</td>
+                      <td className="num">{e.providerId==='lusha' ? 'Según la tarifa de tu cuenta' : creditsRange(e)}</td>
                       <td className="num">{e.usdMin !== null && e.usdMax !== null ? `${formatUsd(e.usdMin)} a ${formatUsd(e.usdMax)}` : '—'}</td>
                       <td className="num">{e.requestsMin === e.requestsMax ? e.requestsMin : `${e.requestsMin} a ${e.requestsMax}`}</td>
                       <td>{e.minutesMin === e.minutesMax ? formatMinutes(e.minutesMax) : `${formatMinutes(e.minutesMin)} a ${formatMinutes(e.minutesMax)}`}</td>
                       <td>
                         {!real ? (
                           <span className="cell-sub">No se consulta en simulación</span>
-                        ) : reading[e.providerId] ? (
+                        ) : isSingleProvider(e.providerId) ? ('Consulta el panel del proveedor') : reading[e.providerId] ? (
                           'Consultando…'
                         ) : balance !== null ? (
                           formatCredits(balance)

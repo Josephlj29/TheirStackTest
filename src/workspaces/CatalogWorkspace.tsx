@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { CatalogError, callOperation, callOperationMock, fetchBalance, probeBalance, readBalance } from '../api/catalog';
 import { getHistory, type HistoryItem } from '../api/history';
 import { saveSearch, type SavePayload } from '../api/theirstack';
+import { useProviderKeys } from '../lib/keys/store';
 import { HistoryBar, formatSavedAt } from '../components/HistoryBar';
 import { SaveStatus, type SaveState } from '../components/SaveStatus';
 import { redactContact, redactParams } from '../lib/redact';
@@ -54,8 +55,10 @@ interface Props {
   /** Only the active workspace shows its main area and fills the rail; the others keep their state hidden. */
   active: boolean;
   railSlot: HTMLElement | null;
-  /** Whether the server holds the provider's credentials; null while unknown. */
+  /** Whether a key is available for the provider (the server's or the tester's); null while unknown. */
   configured: boolean | null;
+  /** Opens the Configuración area, where the tester adds a key. */
+  onOpenSettings: () => void;
   /** `examples` and `synthetic` answer without calling the service: they touch neither the balance nor the credits. */
   dataMode: DataMode;
   /** Whether the test database is configured; null while unknown. */
@@ -122,7 +125,7 @@ function round(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-export function CatalogWorkspace({ provider, active, railSlot, configured, dataMode, storageOk }: Props) {
+export function CatalogWorkspace({ provider, active, railSlot, configured, onOpenSettings, dataMode, storageOk }: Props) {
   const simulated = dataMode !== 'real';
   const synthetic = dataMode === 'synthetic';
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -135,7 +138,9 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ErrorState | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
-  const balanceRead = useRef(false);
+  /** Which key the balance was last read with ('server' or the tester's key); a new key reads it again. */
+  const balanceRead = useRef<string | null>(null);
+  const ownKey = useProviderKeys()[provider.id]?.value ?? 'server';
   /** Credits used by queries since the page was opened (memory only). */
   const [sessionCredits, setSessionCredits] = useState(0);
   const [plan, setPlan] = usePlan(provider);
@@ -170,10 +175,11 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
 
   // First balance read happens when the provider is first shown, configured and in real mode (it is a real call).
   useEffect(() => {
-    if (!active || simulated || configured !== true || !provider.balance || balanceRead.current) return;
-    balanceRead.current = true;
-    void fetchBalance(provider).then((b) => b !== null && setBalance(b));
-  }, [active, simulated, configured, provider]);
+    if (!active || simulated || configured !== true || !provider.balance || balanceRead.current === ownKey) return;
+    if (balanceRead.current !== null) setBalance(null);
+    balanceRead.current = ownKey;
+    void fetchBalance(provider).then((b) => b !== null && balanceRead.current === ownKey && setBalance(b));
+  }, [active, simulated, configured, provider, ownKey]);
 
   const op = useMemo(() => catalog?.operations.find((o) => o.id === selectedId) ?? null, [catalog, selectedId]);
   const scenarios = useScenarios(provider, op ? { kind: 'catalog', path: op.path, method: op.method } : null, dataMode === 'examples');
@@ -619,7 +625,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
                         </>
                       )}
                       {liveDisabled ? (
-                        <>La búsqueda en vivo con {provider.name} aún no está habilitada</>
+                        <>La búsqueda en vivo con {provider.name} necesita tu clave de acceso</>
                       ) : over ? (
                         <>
                           Puede usar <strong>{creditsText(bounds.max ?? 0)}</strong> pero quedan <strong>{creditsText(balance ?? 0)}</strong>.
@@ -674,7 +680,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
                     onClick={requestRun}
                     disabled={loading || over || liveDisabled || (dataMode === 'examples' && !scenario) || (synthetic && spec === null)}
                     aria-describedby={liveDisabled ? 'live-off-note' : undefined}
-                    title={liveDisabled ? `La búsqueda en vivo con ${provider.name} aún no está habilitada` : undefined}
+                    title={liveDisabled ? `Agrega tu clave de ${provider.name} en Configuración para usar la búsqueda en vivo` : undefined}
                   >
                     {loading ? (
                       <span className="loader" aria-hidden="true">
@@ -736,8 +742,13 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, dataM
                   </>
                 ) : liveDisabled ? (
                   <>
-                    <h2>La búsqueda en vivo con {provider.name} aún no está habilitada</h2>
-                    <p>El administrador del módulo debe habilitarla.</p>
+                    <h2>La búsqueda en vivo con {provider.name} necesita tu clave de acceso</h2>
+                    <p>
+                      Para usarla necesitas una clave de acceso (API key) de {provider.name}.{' '}
+                      <button type="button" className="text-button" onClick={onOpenSettings}>
+                        Agrega tu clave en Configuración.
+                      </button>
+                    </p>
                   </>
                 ) : (
                   <>

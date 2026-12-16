@@ -130,7 +130,7 @@ export function RunStep({ view, onPause, onResume, onCancel, onResults }: Props)
                   <>
                     Créditos usados: <strong>{formatCredits(credits)}</strong>
                     {cap !== null ? <> de {formatCredits(cap)} (tope)</> : null}
-                    <span className="meter-sub">{t?.creditsMeasured ? 'Medidos por el proveedor.' : 'Estimados con la tarifa publicada; se ajustan con el saldo.'}</span>
+                    <span className="meter-sub">{t?.creditsMeasured ? 'Medidos por el proveedor.' : t?.stopReason==='cargo_incierto' ? 'Cargo sin confirmar: consulta el panel antes de reintentar.' : 'Estimación; verifica el consumo en el panel del proveedor.'}</span>
                     {cap !== null && cap > 0 && (
                       <div className="capacity" aria-hidden="true">
                         <i className="cost" style={{ width: `${Math.min(100, (credits / cap) * 100)}%` }} />
@@ -203,7 +203,7 @@ export function RunStep({ view, onPause, onResume, onCancel, onResults }: Props)
   );
 }
 
-function StorageLine({ view }: { view: RunView }) {
+export function StorageLine({ view }: { view: RunView }) {
   const s = view.storage;
   if (s.kind === 'off') {
     return view.cfg.mode === 'simulacion' ? (
@@ -225,15 +225,22 @@ function StorageLine({ view }: { view: RunView }) {
     return (
       <p className="save-status" role="status">
         <Database />
-        No se pudo crear el lote en la base de pruebas; los resultados quedan solo en esta pestaña.
+        No se pudo crear el lote en la base de pruebas. No podrás reabrir estos resultados desde Lotes guardados; expórtalos antes de cerrar la pestaña.
       </p>
     );
   }
+  const unsavedProfiles = view.cfg.mode === 'real'
+    ? view.outcomes.filter((o) => o.result === 'encontrado' && o.profile !== null && o.idConsulta === null).length
+    : 0;
+  const partial = s.failures > 0 || unsavedProfiles > 0;
   return (
     <p className="save-status" role="status">
       <Database />
-      {s.kind === 'saving' ? 'Guardando en la base de pruebas' : 'Guardado en la base de pruebas'} · lote N.º {s.idLote}
-      {s.failures > 0 ? ` · ${s.failures} ${s.failures === 1 ? 'registro no se pudo guardar' : 'registros no se pudieron guardar'}` : ''}
+      {s.kind === 'saving' ? 'Guardando en la base de pruebas' : partial ? 'Guardado parcial' : 'Lote guardado'} · lote N.º {s.idLote}
+      {s.failures > 0 && ` · Escrituras sin confirmar: ${s.failures}.`}
+      {unsavedProfiles > 0 && ` · Fichas sin guardado confirmado: ${unsavedProfiles}. Exporta los resultados antes de cerrar esta pestaña.`}
+      {view.cfg.mode === 'simulacion' ? ' Solo se registran resultados de simulación, no fichas reales.' :
+        s.kind === 'saved' && ' Consulta las fichas registradas en Lotes guardados → Ver ficha → Ver perfil.'}
     </p>
   );
 }

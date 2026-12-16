@@ -19,6 +19,8 @@ export interface RealRunSummary {
   note?: string;
   /** False hides "No volver a preguntar en esta sesión" (a batch always asks). */
   allowSkip?: boolean;
+  /** Text of the confirming button; defaults to the one of a single search. */
+  confirmLabel?: string;
 }
 
 interface Props {
@@ -82,7 +84,7 @@ export function ConfirmRealDialog({ summary, onConfirm, onCancel }: Props) {
           Cancelar
         </button>
         <button type="button" className="primary" onClick={() => onConfirm(skip)}>
-          Ejecutar y gastar créditos
+          {summary.confirmLabel ?? 'Ejecutar y gastar créditos'}
         </button>
       </div>
     </Sheet>

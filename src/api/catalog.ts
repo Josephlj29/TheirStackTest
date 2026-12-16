@@ -1,11 +1,12 @@
-// Generic client for catalog providers, over the Vite dev proxy. The proxy adds the
-// credentials, so this file never sees them.
+// Generic client for catalog providers, over the Vite dev proxy. The proxy adds the credentials; the tester's own
+// key (if any) goes only in the `x-integra-clave` header through `providerFetch`.
 
+import { providerFetch } from '../lib/keys/fetch';
 import type { BuiltRequest } from '../lib/catalogRequest';
 import { runMock } from '../lib/mock/executor';
 import { PROBE_NETWORK_ERROR, type ProbeState } from '../lib/probe';
 import type { MockScenario } from '../lib/mock/scenarios';
-import type { ProviderDefinition } from '../providers/types';
+import type { ProviderDefinition, ProviderId } from '../providers/types';
 
 export class CatalogError extends Error {
   constructor(
@@ -27,12 +28,12 @@ export interface CatalogResponse {
 /** Providers document 90 s as the recommended client timeout. */
 const TIMEOUT_MS = 90_000;
 
-async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Promise<{ status: number; ok: boolean; body: unknown; ms: number; headers: Headers }> {
+async function fetchJson(id: ProviderId, url: string, init: RequestInit, timeoutMs: number): Promise<{ status: number; ok: boolean; body: unknown; ms: number; headers: Headers }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const started = performance.now();
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
+    const res = await providerFetch(id, url, { ...init, signal: controller.signal });
     const ms = Math.round(performance.now() - started);
     const text = await res.text();
     let body: unknown = text;
@@ -59,7 +60,7 @@ export async function callOperation(provider: ProviderDefinition, request: Built
     headers: { Accept: 'application/json', ...(request.body ? { 'Content-Type': 'application/json' } : {}) },
     ...(request.body ? { body: JSON.stringify(request.body) } : {}),
   };
-  const res = await fetchJson(`${provider.proxyPrefix}${request.path}${request.query}`, init, TIMEOUT_MS);
+  const res = await fetchJson(provider.id, `${provider.proxyPrefix}${request.path}${request.query}`, init, TIMEOUT_MS);
   if (!res.ok) throw new CatalogError(res.status, describeCatalogError(res.status, provider.name, res.body), res.body);
   return { data: res.body, ms: res.ms, creditsUsed: readCostHeader(provider, res.headers) };
 }
@@ -75,7 +76,7 @@ export async function callOperationMock(provider: ProviderDefinition, scenario: 
 export async function fetchBalance(provider: ProviderDefinition): Promise<number | null> {
   if (!provider.balance) return null;
   try {
-    const res = await fetchJson(`${provider.proxyPrefix}${provider.balance.path}`, { headers: { Accept: 'application/json' } }, 20_000);
+    const res = await fetchJson(provider.id, `${provider.proxyPrefix}${provider.balance.path}`, { headers: { Accept: 'application/json' } }, 20_000);
     return res.ok ? readBalance(provider, res.body) : null;
   } catch {
     return null;
@@ -86,7 +87,7 @@ export async function fetchBalance(provider: ProviderDefinition): Promise<number
 export async function probeBalance(provider: ProviderDefinition): Promise<ProbeState> {
   if (!provider.balance) return { status: 'error', message: `${provider.name} no tiene una consulta gratuita de saldo.` };
   try {
-    const res = await fetchJson(`${provider.proxyPrefix}${provider.balance.path}`, { headers: { Accept: 'application/json' } }, 20_000);
+    const res = await fetchJson(provider.id, `${provider.proxyPrefix}${provider.balance.path}`, { headers: { Accept: 'application/json' } }, 20_000);
     if (!res.ok) return { status: 'error', message: describeCatalogError(res.status, provider.name, res.body) };
     return { status: 'ok', balance: readBalance(provider, res.body) };
   } catch (e) {
@@ -140,7 +141,7 @@ export function describeCatalogError(status: number, providerName: string, body?
     case 400:
       return 'El servicio no aceptó alguno de los datos ingresados. Revísalos e intenta de nuevo.';
     case 401:
-      return 'No se pudo acceder al servicio de datos. Avisa al administrador del módulo.';
+      return 'La clave de acceso no es válida o no tiene acceso al servicio. Revisa tu clave en Configuración o avisa al administrador del módulo.';
     case 402:
       return `No quedan créditos suficientes en ${providerName}.`;
     case 403:

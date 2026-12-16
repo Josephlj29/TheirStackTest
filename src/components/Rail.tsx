@@ -1,22 +1,29 @@
 import type { CSSProperties } from 'react';
+import { PROVIDER_NAMES } from '../lib/batch/config';
+import { BATCH_ONLY_PROVIDERS } from '../lib/batch/newDraft';
+import type { ProviderCode } from '../lib/batch/types';
 import type { CreditBalance } from '../api/theirstack';
+import { KEY_PROVIDERS } from '../lib/keys/constants';
 import { DATA_MODES, type DataMode } from '../lib/dataMode';
 import { PRESETS, type Mode } from '../lib/filters';
 import { formatCredits, type CatalogGroup, type Operation } from '../lib/openapiCatalog';
 import { formatUsd, usdPerCredit, type PricingPlan } from '../lib/pricing';
 import type { ProbeState } from '../lib/probe';
 import type { ProviderDefinition, ProviderId } from '../providers/types';
+import { Gear } from './Icons';
 
 // The rail has a fixed top (brand + provider switcher) and a slot. The active workspace fills
 // the slot with its own navigation and credits through a portal, so each workspace keeps its
 // state (presets, operations, results) while the shell stays provider-agnostic.
 
-export type Area = 'explorar' | 'lotes';
+export type Area = 'explorar' | 'individual' | 'lotes' | 'configuracion';
 
 interface RailProps {
-  /** Work area: "Explorar" tests one provider at a time, "Lotes" enriches a sample of leads. */
+  /** Work area: "Explorar" tests one provider at a time, "Individual" compares providers on one record, "Lotes" enriches a sample of leads. */
   area: Area;
   onArea: (area: Area) => void;
+  /** Opens "Individual" with only this provider selected. */
+  onIndividual: (provider: ProviderCode) => void;
   providers: ProviderDefinition[];
   active: ProviderDefinition;
   onProvider: (id: ProviderId) => void;
@@ -24,8 +31,10 @@ interface RailProps {
   slotRef: (el: HTMLDivElement | null) => void;
   /** Where the active provider's answers come from. */
   dataMode: DataMode;
-  /** Whether the server holds the active provider's credentials, which is what "Reales" needs. */
+  /** Whether the active provider has a key (the server's or the tester's), which is what "Reales" needs. */
   realAvailable: boolean;
+  /** Providers with a key entered by the tester in this browser. */
+  ownKeyCount: number;
   onDataMode: (mode: DataMode) => void;
 }
 
@@ -35,7 +44,7 @@ const DATA_NOTE: Record<DataMode, string> = {
   real: 'Consultas reales al proveedor: consumen créditos.',
 };
 
-export function Rail({ area, onArea, providers, active, onProvider, slotRef, dataMode, realAvailable, onDataMode }: RailProps) {
+export function Rail({ area, onArea, onIndividual, providers, active, onProvider, slotRef, dataMode, realAvailable, ownKeyCount, onDataMode }: RailProps) {
   return (
     <aside className="rail" aria-label="Navegación">
       <div className="rail-brand">
@@ -46,6 +55,9 @@ export function Rail({ area, onArea, providers, active, onProvider, slotRef, dat
       <div className="modes area-modes" role="group" aria-label="Área de trabajo">
         <button type="button" aria-pressed={area === 'explorar'} onClick={() => onArea('explorar')}>
           Explorar
+        </button>
+        <button type="button" aria-pressed={area === 'individual'} onClick={() => onArea('individual')}>
+          Individual
         </button>
         <button type="button" aria-pressed={area === 'lotes'} onClick={() => onArea('lotes')}>
           Lotes
@@ -63,13 +75,23 @@ export function Rail({ area, onArea, providers, active, onProvider, slotRef, dat
                 className="control has-value"
                 aria-labelledby="provider-heading"
                 value={active.id}
-                onChange={(e) => onProvider(e.target.value as ProviderId)}
+                onChange={(e) => {
+                  if (e.target.selectedOptions[0]?.dataset.area === 'individual') onIndividual(e.target.value as ProviderCode);
+                  else onProvider(e.target.value as ProviderId);
+                }}
               >
                 {providers.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
                 ))}
+                <optgroup label="Consulta individual">
+                  {BATCH_ONLY_PROVIDERS.map((id) => (
+                    <option key={id} value={id} data-area="individual">
+                      {PROVIDER_NAMES[id]} · consulta individual
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
           ) : (
@@ -105,12 +127,27 @@ export function Rail({ area, onArea, providers, active, onProvider, slotRef, dat
           </div>
           <p className="provider-tagline data-note" id="data-note">
             {DATA_NOTE[dataMode]}
-            {!realAvailable && ` «Reales» estará disponible cuando el administrador habilite ${active.name}.`}
+            {!realAvailable && ` «Reales» estará disponible cuando agregues tu clave de ${active.name}. `}
+            {!realAvailable && (
+              <button type="button" className="text-button" onClick={() => onArea('configuracion')}>
+                Agrega tu clave en Configuración.
+              </button>
+            )}
           </p>
         </>
       )}
 
       <div className="rail-slot" ref={slotRef} />
+
+      <div className="rail-foot">
+        <button type="button" className="rail-config" aria-current={area === 'configuracion'} onClick={() => onArea('configuracion')}>
+          <Gear />
+          <span className="rail-config-text">
+            <span className="rail-config-name">Configuración</span>
+            <span className="rail-config-sub">Claves propias: {ownKeyCount} de {KEY_PROVIDERS.length}</span>
+          </span>
+        </button>
+      </div>
     </aside>
   );
 }

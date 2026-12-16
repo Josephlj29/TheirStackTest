@@ -3202,3 +3202,572 @@ table.compare tr.muted td {
 .batch-table tr.group-row th {
   border-bottom: 0;
 }
+
+
+/* ---------- Configuración (keys of the tester) ---------- */
+
+.rail-foot {
+  margin-top: auto;
+  border-top: 1px solid var(--p3);
+}
+
+.rail:has(.rail-credits) .rail-foot {
+  margin-top: 0;
+}
+
+.rail-config {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 24px;
+  border: 0;
+  background: transparent;
+  color: var(--p8);
+  text-align: left;
+  cursor: pointer;
+  transition: background 160ms var(--ease);
+}
+
+.rail-config:hover {
+  background: var(--p3);
+}
+
+.rail-config:disabled {
+  color: var(--p6);
+  cursor: not-allowed;
+}
+
+.rail-config[aria-current='true'] {
+  background: var(--p1);
+  color: #fff;
+}
+
+.rail-config[aria-current='true'] svg {
+  color: var(--ochre);
+}
+
+.rail-config svg {
+  flex: none;
+}
+
+.rail-config-text {
+  display: grid;
+  gap: 1px;
+}
+
+.rail-config-name {
+  font: 600 14px var(--font-cond);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rail-config-sub {
+  font-size: 12.5px;
+  color: var(--p7);
+}
+
+.key-cuadro .cuadro-head {
+  border-bottom: 0;
+}
+
+.key-notice {
+  margin: 0;
+  padding: 8px 18px;
+  border-top: 1px solid var(--rule);
+  background: var(--p9);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.key-table {
+  min-width: 760px;
+  border-top: 1px solid var(--rule);
+}
+
+.key-table tbody tr {
+  cursor: default;
+}
+
+.key-table tr.key-editor:hover {
+  background: var(--paper);
+}
+
+.key-table td {
+  vertical-align: middle;
+}
+
+.key-table .cell-sub {
+  display: block;
+}
+
+.key-mask {
+  font-family: var(--font-code);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.key-none {
+  margin: 0;
+}
+
+.key-bad {
+  color: var(--critical);
+  font-weight: 600;
+}
+
+.key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.key-actions .text-button {
+  min-height: 28px;
+}
+
+.key-actions .text-button:disabled {
+  color: var(--p6);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.key-editor td {
+  padding: 14px 12px 16px;
+  background: var(--p9);
+  border-bottom: 1px solid var(--rule);
+}
+
+.key-form {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.key-input-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.key-input-row .control {
+  flex: 1;
+  min-width: 0;
+}
+
+.key-remember .toggle-field {
+  height: 28px;
+}
+
+.key-remember .field-help {
+  margin-top: 0;
+}
+
+.key-buttons {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.key-cuadro .cuadro-foot {
+  border-top: 1px solid var(--rule);
+}
+
+.key-fuente {
+  max-width: 75ch;
+}
+
+.key-user {
+  margin-top: 22px;
+}
+
+.key-user h2 {
+  margin: 0 0 10px;
+}
+
+.key-user-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.key-user-row .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.key-storage {
+  margin: 16px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 900px) {
+  .rail-config {
+    padding: 12px 16px;
+  }
+
+  .key-user-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .key-input-row {
+    flex-wrap: wrap;
+  }
+}
+
+
+/* ---------- Individual: one record, several providers, compared ---------- */
+
+/* Three segments in the rail switch: "Explorar | Individual | Lotes" (232px of room). */
+.modes.area-modes {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.modes.area-modes button {
+  padding: 9px 0;
+  font-size: 13px;
+  letter-spacing: 0.03em;
+}
+
+.preset.op.capability {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.preset.op.capability .op-name {
+  font: 600 15px/1.3 var(--font-cond);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.op-desc {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--p7);
+}
+
+.preset[aria-current='true'] .op-desc {
+  color: var(--p8);
+}
+
+.ind-lead {
+  max-width: 68ch;
+}
+
+.control.text-input[aria-invalid='true'] {
+  border-color: var(--critical);
+}
+
+.ind-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 16px;
+  margin-top: 12px;
+}
+
+.ind-fields .field-help {
+  min-height: 1.35em;
+}
+
+.control:disabled,
+.control:disabled:hover {
+  border-color: var(--p8);
+  background: var(--p9);
+  color: var(--p5);
+  cursor: not-allowed;
+}
+
+select.control:not(:disabled) {
+  cursor: pointer;
+}
+
+.ind-providers {
+  margin-top: 6px;
+}
+
+.ind-provider {
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--p9);
+}
+
+.ind-provider:first-of-type {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.ind-provider-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+}
+
+.ind-provider-head .toggle-field {
+  font-weight: 600;
+}
+
+.ind-key-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.tag.ind-key {
+  font: 600 12px/1.5 var(--font-cond);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ind-provider-body {
+  margin-left: 26px;
+}
+
+.ind-methods {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+}
+
+.ind-methods li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+
+.ind-methods .toggle-field,
+.ind-profile.toggle-field {
+  height: 30px;
+}
+
+.ind-methods .cell-sub,
+.ind-profile .cell-sub {
+  margin-top: 0;
+}
+
+.ind-profile {
+  margin: 2px 0 0;
+}
+
+.ind-profile.toggle-field {
+  display: flex;
+}
+
+.toggle-field input:disabled,
+.toggle-field input:disabled + * {
+  cursor: not-allowed;
+}
+
+.toggle-field:has(input:disabled) {
+  color: var(--p5);
+  cursor: not-allowed;
+}
+
+.ind-how-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 14px 32px;
+  align-items: start;
+  margin-top: 10px;
+}
+
+.ind-how-grid .batch-methods {
+  margin-top: 0;
+}
+
+.ind-seg {
+  max-width: 280px;
+}
+
+.ind-estimate .ind-notes,
+.ind-notes-line {
+  margin: 0;
+  padding: 10px 18px 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.ind-estimate .ind-notes p {
+  margin: 0 0 3px;
+}
+
+.ind-notes-line {
+  padding-bottom: 12px;
+}
+
+table.ind-table td,
+table.ind-table th.row-label {
+  min-width: 0;
+}
+
+table.ind-table th.row-label {
+  white-space: normal;
+}
+
+.ind-compare table.ind-table td,
+.ind-compare table.ind-table th[scope='col'] {
+  min-width: 150px;
+}
+
+.ind-compare table.ind-table th[scope='col']:first-child {
+  min-width: 140px;
+}
+
+.ind-total td,
+.ind-total th.row-label {
+  border-top: 1px solid var(--rule);
+  border-bottom: 0;
+}
+
+/* Money is a cost state: the total of credits carries the ochre rule. */
+.ind-cost {
+  font-weight: 600;
+  border-bottom: 2px solid var(--ochre);
+}
+
+.ind-reason {
+  display: block;
+  max-width: 34ch;
+  white-space: normal;
+}
+
+.ind-results {
+  margin-top: 8px;
+}
+
+.ind-results .batch-results-head h2:focus {
+  outline: none;
+}
+
+.ind-results .batch-results-head h2:focus-visible {
+  outline: 2px solid var(--ochre);
+  outline-offset: 4px;
+}
+
+.ind-figure {
+  grid-template-columns: minmax(0, 560px);
+  margin-top: 16px;
+}
+
+.ind-saves {
+  display: grid;
+  gap: 2px;
+  padding: 10px 18px 12px;
+  border-top: 1px solid var(--p9);
+}
+
+.ind-save {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ind-save .save-status {
+  margin: 0;
+}
+
+.ind-candidates td,
+.ind-candidates th.row-label {
+  vertical-align: top;
+}
+
+.ind-reasons {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.ind-problems {
+  padding: 12px 0 0;
+}
+
+.ind-empty h2 {
+  margin-bottom: 10px;
+}
+
+.ind-screen[hidden] {
+  display: none;
+}
+
+@media (max-width: 1180px) {
+  .ind-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ind-how-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .ind-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .ind-provider-body {
+    margin-left: 0;
+  }
+
+  .modes.area-modes {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+}
+
+/* Company and job-offer screens of Individual */
+.ind-company-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ind-figures-pair {
+  grid-template-columns: repeat(2, minmax(0, 560px));
+}
+
+.ind-provider-status {
+  display: grid;
+  margin: 0;
+  padding: 0 18px;
+  list-style: none;
+}
+
+.ind-provider-status li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--p9);
+}
+
+.ind-provider-status li:first-child {
+  border-top: 0;
+}
+
+.ind-provider-status .ind-reason {
+  max-width: 68ch;
+}
+
+.ind-jobs td,
+.ind-jobs th.row-label {
+  vertical-align: top;
+}
+
+.ind-jobs td .cell-sub {
+  display: block;
+}
+
+@media (max-width: 1180px) {
+  .ind-figures-pair {
+    grid-template-columns: minmax(0, 560px);
+  }
+}
+
+@media (max-width: 900px) {
+  .ind-company-fields {
+    grid-template-columns: 1fr;
+  }
+}

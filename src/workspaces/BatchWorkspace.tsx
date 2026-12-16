@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { listarLotes } from '../api/batch';
 import type { ServiceStatus } from '../api/theirstack';
 import { BatchRailBody, type LoteListView } from '../components/batch/BatchRail';
 import { ConfigStep, type RunRequest } from '../components/batch/ConfigStep';
 import { ResultsStep } from '../components/batch/ResultsStep';
-import { RunStep } from '../components/batch/RunStep';
+import { RunStep, StorageLine } from '../components/batch/RunStep';
 import { SampleStep } from '../components/batch/SampleStep';
 import { SavedLote } from '../components/batch/SavedLote';
 import { ConfirmRealDialog } from '../components/ConfirmRealDialog';
 import { ChevronDown } from '../components/Icons';
-import { PROVIDER_CODES, defaultConfig, selectPilot } from '../lib/batch/config';
+import { PROVIDER_CODES, selectPilot } from '../lib/batch/config';
+import { BATCH_ONLY_PROVIDERS, newDraft } from '../lib/batch/newDraft';
 import { formatCredits, formatMinutes } from '../lib/batch/estimate';
 import { PROVIDER_LABEL } from '../lib/batch/labels';
 import { buildSample, type SampleResult } from '../lib/batch/sample';
@@ -45,10 +46,10 @@ function writeNoteOpen(open: boolean) {
   }
 }
 
-function newConfig(): BatchConfig {
+function newConfig(keys: ServiceStatus['providers']): BatchConfig {
   const now = new Date();
   const stamp = `${now.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' })} ${now.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
-  return { ...defaultConfig(), name: `Piloto ${stamp}` };
+  return { ...newDraft(keys), name: `Piloto ${stamp}` };
 }
 
 function slug(text: string): string {
@@ -64,7 +65,10 @@ interface Props {
   /** Only the active area shows its main part and fills the rail; the state stays while the tester explores. */
   active: boolean;
   railSlot: HTMLElement | null;
-  status: ServiceStatus | null;
+  /** Availability per provider: the server's keys plus the tester's own. */
+  status: ServiceStatus;
+  /** Opens the Configuración area, where the tester adds a key. */
+  onOpenSettings: () => void;
 }
 
 /** The saved lotes, read when the "Lotes" area is open. */
@@ -89,9 +93,9 @@ function useLotes(storageOk: boolean | null, active: boolean) {
   return { list, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
 
-export function BatchWorkspace({ active, railSlot, status }: Props) {
-  const storageOk = status ? status.storageConfigured : null;
-  const keys = status?.providers ?? {};
+export function BatchWorkspace({ active, railSlot, status, onOpenSettings }: Props) {
+  const storageOk = status.storageConfigured;
+  const keys = status.providers;
   const { list, reload } = useLotes(storageOk, active);
   const run = useBatchRun(reload);
   const { view } = run;
@@ -100,11 +104,25 @@ export function BatchWorkspace({ active, railSlot, status }: Props) {
   const [step, setStep] = useState<Step>('muestra');
   const [sample, setSample] = useState<SampleResult | null>(null);
   const [sourceLabel, setSourceLabel] = useState<string | null>(null);
-  const [cfg, setCfg] = useState<BatchConfig>(newConfig);
+  const [cfg, setCfg] = useState<BatchConfig>(() => newConfig(keys));
   const [confirm, setConfirm] = useState<RunRequest | null>(null);
   const [noteOpen, setNoteOpen] = useState(readNoteOpen);
 
   const running = view?.status === 'running' || view?.status === 'paused';
+
+  // A provider that gains a key (added in Configuración) is offered in the open draft. A running or saved lote keeps its own snapshot.
+  const prevKeys = useRef(keys);
+  useEffect(() => {
+    const prev = prevKeys.current;
+    prevKeys.current = keys;
+    const gained = BATCH_ONLY_PROVIDERS.filter((id) => keys[id] === true && prev[id] !== true);
+    if (gained.length === 0) return;
+    setCfg((c) => {
+      const providers = { ...c.providers };
+      for (const id of gained) providers[id] = { ...providers[id], enabled: true };
+      return { ...c, providers };
+    });
+  }, [keys]);
   const usable = sample !== null && sample.leads.length > 0;
   const finished = view !== null && !running;
 
@@ -131,7 +149,7 @@ export function BatchWorkspace({ active, railSlot, status }: Props) {
     run.reset();
     setSample(null);
     setSourceLabel(null);
-    setCfg(newConfig());
+    setCfg(newConfig(keys));
     setStep('muestra');
     setTarget({ kind: 'new' });
   };
@@ -150,11 +168,11 @@ export function BatchWorkspace({ active, railSlot, status }: Props) {
   const confirmSummary = confirm
     ? (() => {
         const ids = confirm.estimates.map((e) => e.providerId);
-        const max = confirm.estimates.reduce((s, e) => s + e.creditsMax, 0);
+        const max = confirm.estimates.reduce((s, e) => s + (e.providerId==='lusha' ? (cfg.providers.lusha.creditCap ?? 0) : e.creditsMax), 0);
         const priced = confirm.estimates.filter((e) => e.usdMax !== null);
         const usd = priced.reduce((s, e) => s + (e.usdMax ?? 0), 0);
         const balances = ids.filter((id) => confirm.balances[id] != null).map((id) => `${PROVIDER_LABEL[id]} ${formatCredits(confirm.balances[id] ?? 0)}`);
-        const minutes = Math.max(...confirm.estimates.map((e) => e.minutesMax));
+        const minutes = confirm.estimates.reduce((n,e)=>n+e.minutesMax,0);
         const caps = ids.map((id) => `${PROVIDER_LABEL[id]} ${formatCredits(cfg.providers[id].creditCap ?? 0)} cr.`);
         return {
           providerName: ids.map((id) => PROVIDER_LABEL[id]).join(' y '),
@@ -167,7 +185,7 @@ export function BatchWorkspace({ active, railSlot, status }: Props) {
             { label: 'Duración estimada', value: minutes < 1 ? 'menos de 1 min' : `hasta ${formatMinutes(minutes)}` },
             { label: 'Tope por proveedor', value: caps.join(' · ') },
           ],
-          note: 'Es el máximo posible: casi siempre se gasta menos. Cada proveedor se detiene solo al llegar a su tope, y puedes pausar o cancelar cuando quieras.',
+          note: 'Es el máximo posible: casi siempre se gasta menos. Los proveedores siguientes omiten los leads ya encontrados, y puedes pausar o cancelar cuando quieras.',
           allowSkip: false,
         };
       })()
@@ -217,18 +235,18 @@ export function BatchWorkspace({ active, railSlot, status }: Props) {
           </summary>
           <div className="method-body">
             <p>
-              Cada lead se busca con un orden fijo y se detiene en el primer acierto confiable: celular, email, nombre con empresa y, al final, nombre con país. Si el nombre del perfil no se parece al del lead, o hay varios
+              Cada proveedor usa los identificadores que admite y que seleccionaste. Al encontrar una ficha confiable, se omiten los proveedores siguientes para ese lead. Si el nombre del perfil no se parece al del lead, o hay varios
               candidatos, la coincidencia queda «por revisar» y decides tú.
             </p>
             <ul>
               <li>
-                <b>Costo:</b> se pide a cada proveedor que no cobre las búsquedas sin resultado. Antes de empezar verás el mínimo y el máximo de créditos, y cada proveedor se detiene al llegar a su tope.
+                <b>Costo:</b> las tarifas dependen del proveedor y del plan. Antes de iniciar el modo real, revisa los proveedores seleccionados y sus topes.
               </li>
               <li>
-                <b>Privacidad:</b> los celulares y emails de los leads solo viven en esta pestaña. No se guardan en el navegador ni en la base de pruebas, y no salen en la exportación.
+                <b>Privacidad:</b> en modo real se envían los identificadores necesarios a los proveedores seleccionados. No se guardan los celulares ni los correos de entrada en la base de pruebas ni en la exportación.
               </li>
               <li>
-                <b>Simulación:</b> recorre todo el flujo sin llamar a los proveedores ni gastar créditos, con resultados inventados.
+                <b>Simulación:</b> usa resultados inventados, sin llamadas a proveedores ni créditos. No prueba que se guarden fichas reales en Supabase.
               </li>
               <li>
                 <b>TheirStack:</b> no ofrece datos de personas, por eso no participa en el lote.
@@ -271,19 +289,20 @@ export function BatchWorkspace({ active, railSlot, status }: Props) {
                   onNext={() => setStep('config')}
                 />
               )}
-              {step === 'config' && sample && <ConfigStep cfg={cfg} onCfg={setCfg} leads={sample.leads} keys={keys} storageOk={storageOk} onRun={requestRun} onBack={() => setStep('muestra')} />}
+              {step === 'config' && sample && <ConfigStep cfg={cfg} onCfg={setCfg} leads={sample.leads} keys={keys} storageOk={storageOk} onOpenSettings={onOpenSettings} onRun={requestRun} onBack={() => setStep('muestra')} />}
               {step === 'ejecucion' && view && <RunStep view={view} onPause={run.pause} onResume={run.resume} onCancel={run.cancel} onResults={() => setStep('resultados')} />}
               {step === 'resultados' && view && (
                 <ResultsStep
                   title={`Resultados de «${view.name}»`}
                   stamp={view.cfg.mode === 'simulacion' ? 'Simulación' : null}
+                  note={<StorageLine view={view} />}
                   fuente={fuenteOf()}
                   metas={resultsMeta}
                   outcomes={view.outcomes}
                   attempts={view.attempts}
                   providerIds={providerIds as ProviderCode[]}
                   leads={leadMap}
-                  acceptFetches={(p) => view.cfg.providers[p].fetchProfile}
+                  acceptFetches={(p) => view.cfg.providers[p].fetchProfile && p!=='lusha' && p!=='peopledatalabs'}
                   onAccept={run.accept}
                   onDiscard={run.discard}
                   filename={`lote-${slug(view.name) || 'sin-nombre'}-${new Date().toISOString().slice(0, 10)}.csv`}

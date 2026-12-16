@@ -42,6 +42,7 @@ function percentBuckets(coverage: SampleResult['coverage']): Bucket[] {
     { key: 'email', label: 'Email', count: Math.round(coverage.email * 100) },
     { key: 'name', label: 'Nombre', count: Math.round(coverage.name * 100) },
     { key: 'company', label: 'Empresa', count: Math.round(coverage.company * 100) },
+    { key: 'linkedin', label: 'LinkedIn', count: Math.round(coverage.linkedin * 100) },
   ];
 }
 
@@ -130,7 +131,7 @@ export function SampleStep({ sample, sourceLabel, onSample, onNext }: Props) {
           <summary>Columnas que se reconocen</summary>
           <p>
             <strong>IdOportunidad</strong> (obligatoria, un número entero), IdAlumno, Nombres (o Nombre1 y Nombre2), ApellidoPaterno, ApellidoMaterno (o Apellidos), Celular, Email (o Email1), Pais (código de dos letras, nombre o
-            prefijo 51, 57, 52; también IdCodigoPais), Empresa, Cargo y Segmento. No importa si van en mayúsculas o con tildes. Cada lead necesita celular, email o nombre y apellido para poder buscarlo.
+            prefijo 51, 57, 52; también IdCodigoPais), Empresa, Cargo, Segmento y LinkedIn (el enlace del perfil, como linkedin.com/in/nombre). No importa si van en mayúsculas o con tildes. Cada lead necesita celular, email, nombre y apellido o enlace de LinkedIn para poder buscarlo.
           </p>
         </details>
       </section>
@@ -155,7 +156,7 @@ export function SampleStep({ sample, sourceLabel, onSample, onNext }: Props) {
         <>
           <p className="notice">
             <Info />
-            Los celulares y emails de los leads solo viven en esta pestaña mientras trabajas: no se guardan en el navegador, no se envían a la base de pruebas y no salen en la exportación.
+            Los celulares, emails y enlaces de LinkedIn de los leads solo viven en esta pestaña mientras trabajas: no se guardan en el navegador, no se envían a la base de pruebas y no salen en la exportación.
           </p>
 
           <dl className="facts batch-facts">
@@ -237,7 +238,7 @@ export function SampleStep({ sample, sourceLabel, onSample, onNext }: Props) {
           )}
 
           <section className="figures" aria-label="Resumen de la muestra">
-            <BarFigure number={1} title="Cobertura de datos de los leads" buckets={percentBuckets(sample.coverage)} fuente={sourceLabel ?? 'Muestra cargada'} suffix=" %" scaleMax={100} maxRows={4} />
+            <BarFigure number={1} title="Cobertura de datos de los leads" buckets={percentBuckets(sample.coverage)} fuente={sourceLabel ?? 'Muestra cargada'} suffix=" %" scaleMax={100} maxRows={5} />
             <BarFigure number={2} title="Leads por país" buckets={sample.byCountry} fuente={sourceLabel ?? 'Muestra cargada'} />
             <BarFigure number={3} title="Leads por segmento" buckets={sample.bySegment} fuente={sourceLabel ?? 'Muestra cargada'} />
           </section>

@@ -1,6 +1,7 @@
 // Reading the raw full profiles of the providers: who the person is, and how complete the profile is.
 // Pure; handles both provider shapes (EnrichLayer profile object, Crustdata enrich answer).
 
+import { isSingleProvider, singleSummary, publicLink, obj } from './profileOnePass';
 import { countryFromInput } from './normalize';
 import type { ProviderCode } from './types';
 
@@ -61,6 +62,7 @@ function crustdataLocation(basic: Rec): string | null {
 }
 
 export function summarizeProfile(providerId: ProviderCode, raw: unknown): ProfileSummary {
+  if (isSingleProvider(providerId)) return singleSummary(providerId, raw);
   const empty: ProfileSummary = { name: null, headline: null, currentJob: null, company: null, location: null, education: null, experienceCount: 0, skillsCount: null };
 
   if (providerId === 'enrichlayer') {
@@ -100,6 +102,7 @@ export function summarizeProfile(providerId: ProviderCode, raw: unknown): Profil
 
 /** Public profile link inside a raw profile, when the provider includes it (Crustdata `social_handles`). */
 export function profileUrlFromProfile(providerId: ProviderCode, raw: unknown): string | null {
+  if (isSingleProvider(providerId)) return publicLink(providerId==='lusha' ? obj(obj(raw).socialLinks).linkedin : obj(raw).linkedin_url);
   if (providerId === 'enrichlayer') return null;
   const person = crustdataPerson(raw);
   const handles = person && isRec(person.social_handles) ? person.social_handles : null;

@@ -49,6 +49,8 @@ interface Props {
   fieldCount: number | null;
   /** True when live search is not available (no key on the server). */
   liveDisabled: boolean;
+  /** Opens the Configuración area, where the tester adds a key. */
+  onOpenSettings: () => void;
   /** Where the run's answer comes from: a documented example, invented records or the service. Only `real` needs a key and spends credits. */
   dataMode: DataMode;
   scenarios: MockScenario[];
@@ -102,6 +104,7 @@ export function FilterPanel({
   onShowFields,
   fieldCount,
   liveDisabled,
+  onOpenSettings,
   dataMode,
   scenarios,
   scenarioId,
@@ -329,7 +332,12 @@ export function FilterPanel({
                   {money ? <> · ≈ {money}</> : null}
                 </>
               ) : liveDisabled ? (
-                <>La búsqueda en vivo aún no está habilitada</>
+                <>
+                  La búsqueda en vivo necesita tu clave de acceso.{' '}
+                  <button type="button" className="text-button" onClick={onOpenSettings}>
+                    Agrega tu clave en Configuración.
+                  </button>
+                </>
               ) : over ? (
                 <>
                   Pide <strong>{cost.toLocaleString('es-PE')}</strong> créditos pero quedan <strong>{creditsLeft?.toLocaleString('es-PE')}</strong>. Baja la cantidad de resultados.
@@ -358,7 +366,7 @@ export function FilterPanel({
             onClick={onRun}
             disabled={loading || (dataMode === 'examples' ? scenarios.length === 0 : dataMode === 'synthetic' ? !syntheticReady : over || liveDisabled)}
             aria-describedby={!simulated && liveDisabled ? 'live-off-note' : undefined}
-            title={!simulated && liveDisabled ? 'La búsqueda en vivo aún no está habilitada' : undefined}
+            title={!simulated && liveDisabled ? 'Agrega tu clave en Configuración para usar la búsqueda en vivo' : undefined}
           >
             {loading ? <span className="loader" aria-hidden="true"><i /><i /><i /></span> : <Play />}
             {loading ? 'Buscando…' : 'Ejecutar búsqueda'}

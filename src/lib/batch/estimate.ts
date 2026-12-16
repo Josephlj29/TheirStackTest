@@ -35,7 +35,8 @@ export function estimateProvider(adapter: ProviderAdapter, leads: Lead[], cfg: P
   const applicableCount = new Map<MethodDefinition['code'], number>();
 
   for (const lead of leads) {
-    const usable = methods.filter((m) => m.applicable(lead));
+    const applicable = methods.filter((m) => m.applicable(lead));
+    const usable = adapter.bundledOnly ? applicable.slice(0, 1) : applicable;
     if (usable.length === 0) {
       without++;
       continue;

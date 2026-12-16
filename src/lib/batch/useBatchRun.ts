@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { actualizarEstado, guardarPerfil, registrarIntento, registrarLote, registrarResultado } from '../../api/batch';
+import { actualizarEstado, registrarIntento, registrarLote, registrarResultado } from '../../api/batch';
 import { getProvider } from '../../providers/registry';
 import { loadSpec } from '../openapiCatalog';
-import { runBatch, type EngineEvent, type ProviderTotals, type RunHandle, type SaveProfileArgs } from './engine';
+import { runBatch, type EngineEvent, type ProviderTotals, type RunHandle } from './engine';
+import { profileSaveHook } from './saveHook';
 import { liveTransport, realSleep } from './liveTransport';
 import { maskEmail, maskPhone } from './normalize';
 import { BATCH_ADAPTERS, adapterOf } from './providers';
@@ -61,26 +62,16 @@ function subjectOf(lead: Lead | undefined, method: MethodCode): string {
   if (!lead) return '';
   if (method === 'celular') return maskPhone(lead.phone);
   if (method === 'email') return maskEmail(lead.email);
-  if (method === 'perfil') return '';
+  if (method === 'perfil' || method === 'linkedin') return '';
   return `${initials(lead)}${lead.country ? ` · ${lead.country}` : ''}`;
 }
 
 /** The provider's OpenAPI document, or null when it does not load in time (the simulation then uses a plain profile). */
-function specOrNull(id: ProviderCode) {
+export function specOrNull(id: 'enrichlayer' | 'crustdata') {
+  // In simulation, never open a proxied vendor route (even for an OpenAPI document).
+  if (!getProvider(id).openApiUrl.startsWith('/specs/')) return Promise.resolve(null);
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), SPEC_WAIT_MS));
   return Promise.race([loadSpec(getProvider(id)).catch(() => null), timeout]);
-}
-
-function saveHook(): (a: SaveProfileArgs) => Promise<number | null> {
-  return (a) =>
-    guardarPerfil({
-      tipo: a.saveType,
-      preset: null,
-      cuerpo: { ...a.params, _operacion: a.operationPath },
-      respuesta: a.profile,
-      duracionMs: a.durationMs,
-      fechaEjecucion: new Date().toISOString(),
-    });
 }
 
 export interface StartArgs {
@@ -162,7 +153,7 @@ export function useBatchRun(onFinished?: () => void) {
       logId.current = 0;
 
       if (simulated) {
-        const [enrichlayer, crustdata] = await Promise.all([specOrNull('enrichlayer'), specOrNull('crustdata')]);
+        const [enrichlayer, crustdata] = await Promise.all([cfg.providers.enrichlayer.enabled ? specOrNull('enrichlayer') : null, cfg.providers.crustdata.enabled ? specOrNull('crustdata') : null]);
         transport.current = createSimulatedTransport(leads, cfg.seed, { specs: { enrichlayer, crustdata } });
       } else {
         transport.current = liveTransport;
@@ -183,7 +174,7 @@ export function useBatchRun(onFinished?: () => void) {
         } else storage = { kind: 'not_configured' };
       }
 
-      const empty: Record<ProviderCode, ProviderTotals | null> = { enrichlayer: null, crustdata: null };
+      const empty: Record<ProviderCode, ProviderTotals | null> = { enrichlayer: null, crustdata: null, peopledatalabs:null, lusha:null };
       setView({ status: 'running', name, cfg, leads, totals: empty, outcomes: [], attempts: [], log: [], startedAt: Date.now(), endedAt: null, throttle: null, storage });
 
       handle.current = runBatch(leads, cfg, BATCH_ADAPTERS, {
@@ -192,7 +183,7 @@ export function useBatchRun(onFinished?: () => void) {
         sleep: realSleep,
         onEvent,
         // Simulated profiles are never saved as if they were real ones.
-        ...(simulated || storageOk !== true ? {} : { saveProfile: saveHook() }),
+        ...(simulated || storageOk !== true ? {} : { saveProfile: profileSaveHook() }),
       });
     },
     [onEvent, patch],
@@ -238,7 +229,7 @@ export function useBatchRun(onFinished?: () => void) {
         fetchProfile: v.cfg.providers[providerId].fetchProfile,
         simulated: v.cfg.mode === 'simulacion',
         transport: transport.current,
-        saveProfile: v.cfg.mode === 'real' && v.storage.kind !== 'not_configured' && v.storage.kind !== 'off' ? saveHook() : undefined,
+        saveProfile: v.cfg.mode === 'real' && v.storage.kind !== 'not_configured' && v.storage.kind !== 'off' ? profileSaveHook() : undefined,
         nextPosition: v.attempts.filter((a) => a.providerId === providerId && a.idOportunidad === idOportunidad).length + 1,
         now: () => Date.now(),
       });

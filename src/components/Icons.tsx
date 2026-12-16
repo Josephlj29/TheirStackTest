@@ -144,3 +144,10 @@ export const EyeOff = ({ size = 14, ...p }: IconProps) => (
     <path d="M2.5 13.5l11-11" />
   </svg>
 );
+
+export const Gear = ({ size = 16, ...p }: IconProps) => (
+  <svg {...base(size, p)}>
+    <circle cx="8" cy="8" r="2.25" />
+    <path d="M8 1.5v2.25M8 12.25v2.25M1.5 8h2.25M12.25 8h2.25M3.4 3.4l1.6 1.6M11 11l1.6 1.6M12.6 3.4L11 5M5 11l-1.6 1.6" />
+  </svg>
+);
