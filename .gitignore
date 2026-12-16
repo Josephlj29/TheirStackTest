@@ -6,3 +6,6 @@ dist
 .impeccable/review
 *.tsbuildinfo
 .atl/
+
+# Muestras de leads con datos personales: nunca se versionan.
+muestras/
