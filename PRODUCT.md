@@ -34,7 +34,8 @@ Not a generic API client (Postman) and not TheirStack's own app: it speaks the t
 - Each job returned consumes 1 API credit; companies search also consumes credits. Free tier rate limits: 4/s, 10/min, 50/h, 400/day. The UI must make cost visible before running (result limit) and default to small limits.
 - `include_total_results` slows responses; offer it as an explicit option.
 - Preview mode (`blur_company_data: true`) is documented by TheirStack as returning blurred company data without consuming credits; not present in the OpenAPI schema, so treat as best-effort.
-- Undecided: persistence of saved searches, export to CSV/Excel, integration into Integra V5/V7.
+- Search results, profiles, batch results, and history stay in tab memory and disappear on reload or close. Configuración supports explicit JSON export and import without enabling persistence. Only preferences and optionally remembered provider keys persist in the browser. There is no database or server storage.
+- Undecided: integration into Integra V5/V7.
 
 ## Evidence on Hand
 

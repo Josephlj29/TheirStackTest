@@ -7,7 +7,7 @@ import type { CallResult, CallTransport, LookupProviderId } from './lookup';
 
 /** Route of each provider on the local server. */
 export const ROUTE_PREFIX: Record<LookupProviderId, string> = {
-  theirstack: '/api',
+  theirstack: '/api-theirstack',
   enrichlayer: '/api-enrichlayer',
   crustdata: '/api-crustdata',
   peopledatalabs: '/__people/peopledatalabs',

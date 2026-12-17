@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { obtenerLote, type LoteDetalle } from '../../api/batch';
 import { PROVIDER_CODES } from '../../lib/batch/config';
+import { buildLoteExport } from '../../lib/storage/exchange';
 import { STATE_LABEL } from '../../lib/batch/labels';
 import type { AttemptRecord, LeadMeta, LeadOutcome, ProviderCode } from '../../lib/batch/types';
 import { formatSavedAt } from '../HistoryBar';
 import { Info } from '../Icons';
 import { ResultsStep } from './ResultsStep';
+import { downloadText } from './SampleStep';
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; detalle: LoteDetalle };
 
@@ -18,10 +20,11 @@ function slug(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-/** A lote read back from the test database: its saved results, without profiles in memory and without candidates to review. */
+/** A lote read back from this browser: its saved results, without profiles in memory and without candidates to review. */
 export function SavedLote({ id }: { id: number }) {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [exportFailed, setExportFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -104,7 +107,7 @@ export function SavedLote({ id }: { id: number }) {
     return (
       <section className="state error" role="alert">
         <h2>No se pudo leer el lote</h2>
-        <p>Revisa tu conexión e inténtalo de nuevo.</p>
+        <p>No se pudo abrir lo guardado en este navegador. Inténtalo de nuevo.</p>
         <div className="actions">
           <button type="button" className="secondary" onClick={() => setAttempt((a) => a + 1)}>
             Reintentar
@@ -115,6 +118,11 @@ export function SavedLote({ id }: { id: number }) {
   }
 
   const { lote } = load.detalle;
+  const exportJson = async () => {
+    const doc = await buildLoteExport(lote.idLote).catch(() => null);
+    setExportFailed(doc === null);
+    if (doc) downloadText(`lote-${slug(lote.nombre) || lote.idLote}.json`, JSON.stringify(doc, null, 2), 'application/json');
+  };
   const unfinished = lote.estado !== 'completado';
   return (
     <ResultsStep
@@ -128,9 +136,11 @@ export function SavedLote({ id }: { id: number }) {
       leads={null}
       acceptFetches={() => false}
       filename={`lote-${slug(lote.nombre) || lote.idLote}.csv`}
+      onExportJson={() => void exportJson()}
       note={
         <p className="notice">
           <Info />
+          {exportFailed && 'No se pudo preparar el archivo JSON. Intenta de nuevo. '}
           {unfinished
             ? 'Este lote no terminó. Para continuarlo, vuelve a subir el mismo archivo de leads en un lote nuevo: los leads se reconocen por su IdOportunidad.'
             : 'Aquí se muestran los resultados e intentos que se pudieron guardar. Si se registró una ficha real, puedes abrirla desde «Ver ficha» → «Ver perfil» sin consultar al proveedor. No se guardan celulares, emails ni nombres de los leads. Para repetirlo, vuelve a subir el mismo archivo en un lote nuevo: los leads se reconocen por su IdOportunidad.'}

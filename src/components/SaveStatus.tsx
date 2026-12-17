@@ -1,14 +1,18 @@
 import type { SaveResult } from '../api/theirstack';
 import type { Mode } from '../lib/filters';
+import { useVolatile } from '../lib/storage/useVolatile';
 import { Database } from './Icons';
+
+const LOST_ON_RELOAD = ' · se perderá al recargar la página';
 
 export type SaveState = { status: 'idle' } | { status: 'saving' } | { status: 'saved'; result: SaveResult } | { status: 'error'; result: SaveResult };
 
 /**
- * One-line outcome of saving a live answer to the test database. Renders nothing while idle.
+ * One-line outcome of saving a live answer in this browser. Renders nothing while idle.
  * Without `mode` (catalog providers) the wording is neutral: no count of offers or companies.
  */
 export function SaveStatus({ mode, state, onRetry }: { mode?: Mode; state: SaveState; onRetry: () => void }) {
+  const volatile = useVolatile();
   if (state.status === 'idle') return null;
 
   if (state.status === 'saving') {
@@ -19,7 +23,7 @@ export function SaveStatus({ mode, state, onRetry }: { mode?: Mode; state: SaveS
           <i />
           <i />
         </span>
-        Guardando en la base de pruebas…
+        Guardando en este navegador…
       </p>
     );
   }
@@ -28,7 +32,7 @@ export function SaveStatus({ mode, state, onRetry }: { mode?: Mode; state: SaveS
     return (
       <p className="save-status" role="status">
         <Database />
-        No se pudo guardar {mode ? 'esta búsqueda' : 'este resultado'} en la base de pruebas.
+        No se pudo guardar {mode ? 'esta búsqueda' : 'este resultado'} en este navegador.
         <button type="button" className="text-button" onClick={onRetry}>
           Reintentar
         </button>
@@ -36,23 +40,13 @@ export function SaveStatus({ mode, state, onRetry }: { mode?: Mode; state: SaveS
     );
   }
 
-  const { idConsulta, esProcesada, ofertaCantidad = 0, empresaCantidad = 0 } = state.result;
-  if (!esProcesada) {
-    return (
-      <p className="save-status" role="status">
-        <Database />
-        Guardado sin clasificar · consulta N.º {idConsulta}. Avisa al administrador del módulo.
-        <button type="button" className="text-button" onClick={onRetry}>
-          Reintentar
-        </button>
-      </p>
-    );
-  }
+  const { idConsulta, ofertaCantidad = 0, empresaCantidad = 0 } = state.result;
   if (!mode) {
     return (
       <p className="save-status" role="status">
         <Database />
-        Guardado en la base de pruebas · consulta N.º {idConsulta}
+        Guardado en este navegador · consulta N.º {idConsulta}
+        {volatile && LOST_ON_RELOAD}
       </p>
     );
   }
@@ -60,7 +54,8 @@ export function SaveStatus({ mode, state, onRetry }: { mode?: Mode; state: SaveS
   return (
     <p className="save-status" role="status">
       <Database />
-      Guardado en la base de pruebas · consulta N.º {idConsulta} · {count}
+      Guardado en este navegador · consulta N.º {idConsulta} · {count}
+      {volatile && LOST_ON_RELOAD}
     </p>
   );
 }

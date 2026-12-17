@@ -28,7 +28,6 @@ export interface LogLine {
 
 export type StorageView =
   | { kind: 'off' }
-  | { kind: 'not_configured' }
   | { kind: 'saving'; idLote: number; failures: number }
   | { kind: 'saved'; idLote: number; failures: number }
   | { kind: 'error' };
@@ -78,11 +77,9 @@ export interface StartArgs {
   name: string;
   cfg: BatchConfig;
   leads: Lead[];
-  /** Whether the test database is configured; null while unknown. */
-  storageOk: boolean | null;
 }
 
-/** Runs a batch and keeps everything the screens show: progress, log, outcomes, storage state, manual review. */
+/** Runs a batch and keeps everything the screens show: progress, log, outcomes, saving state, manual review. */
 export function useBatchRun(onFinished?: () => void) {
   const [view, setView] = useState<RunView | null>(null);
   const handle = useRef<RunHandle | null>(null);
@@ -147,7 +144,7 @@ export function useBatchRun(onFinished?: () => void) {
   );
 
   const start = useCallback(
-    async ({ name, cfg, leads, storageOk }: StartArgs) => {
+    async ({ name, cfg, leads }: StartArgs) => {
       const simulated = cfg.mode === 'simulacion';
       leadsById.current = new Map(leads.map((l) => [l.idOportunidad, l]));
       logId.current = 0;
@@ -163,15 +160,13 @@ export function useBatchRun(onFinished?: () => void) {
       recorder.current = null;
       const wantsStorage = !simulated || cfg.saveSimulation;
       if (wantsStorage) {
-        if (storageOk === true) {
-          const created = await BatchRecorder.create(name, cfg, leads, { registrarLote, registrarIntento, registrarResultado, actualizarEstado }, () =>
-            patch((v) => (v.storage.kind === 'saving' || v.storage.kind === 'saved' ? { ...v, storage: { ...v.storage, failures: (recorder.current?.failures ?? 0) } } : v)),
-          );
-          if (created.status === 'ok') {
-            recorder.current = created.recorder;
-            storage = { kind: 'saving', idLote: created.recorder.idLote, failures: 0 };
-          } else storage = created.status === 'not_configured' ? { kind: 'not_configured' } : { kind: 'error' };
-        } else storage = { kind: 'not_configured' };
+        const created = await BatchRecorder.create(name, cfg, leads, { registrarLote, registrarIntento, registrarResultado, actualizarEstado }, () =>
+          patch((v) => (v.storage.kind === 'saving' || v.storage.kind === 'saved' ? { ...v, storage: { ...v.storage, failures: (recorder.current?.failures ?? 0) } } : v)),
+        );
+        if (created.status === 'ok') {
+          recorder.current = created.recorder;
+          storage = { kind: 'saving', idLote: created.recorder.idLote, failures: 0 };
+        } else storage = { kind: 'error' };
       }
 
       const empty: Record<ProviderCode, ProviderTotals | null> = { enrichlayer: null, crustdata: null, peopledatalabs:null, lusha:null };
@@ -183,7 +178,7 @@ export function useBatchRun(onFinished?: () => void) {
         sleep: realSleep,
         onEvent,
         // Simulated profiles are never saved as if they were real ones.
-        ...(simulated || storageOk !== true ? {} : { saveProfile: profileSaveHook() }),
+        ...(simulated ? {} : { saveProfile: profileSaveHook() }),
       });
     },
     [onEvent, patch],
@@ -229,7 +224,7 @@ export function useBatchRun(onFinished?: () => void) {
         fetchProfile: v.cfg.providers[providerId].fetchProfile,
         simulated: v.cfg.mode === 'simulacion',
         transport: transport.current,
-        saveProfile: v.cfg.mode === 'real' && v.storage.kind !== 'not_configured' && v.storage.kind !== 'off' ? profileSaveHook() : undefined,
+        saveProfile: v.cfg.mode === 'real' && v.storage.kind !== 'off' ? profileSaveHook() : undefined,
         nextPosition: v.attempts.filter((a) => a.providerId === providerId && a.idOportunidad === idOportunidad).length + 1,
         now: () => Date.now(),
       });

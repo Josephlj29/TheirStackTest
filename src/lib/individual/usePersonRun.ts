@@ -31,8 +31,6 @@ export interface StartPersonRun {
   plans: RunPlan[];
   mode: RunMode;
   strategy: Strategy;
-  /** Whether the test database is enabled: found profiles are saved only then. */
-  storageOk: boolean | null;
 }
 
 const BASE_SEED = 20260101;
@@ -65,7 +63,7 @@ export function usePersonRun() {
   );
 
   const start = useCallback(
-    async ({ lead, plans, mode, strategy, storageOk }: StartPersonRun) => {
+    async ({ lead, plans, mode, strategy }: StartPersonRun) => {
       abort.current?.abort();
       const controller = new AbortController();
       abort.current = controller;
@@ -87,7 +85,7 @@ export function usePersonRun() {
         signal: controller.signal,
         now: () => Date.now(),
         sleep: realSleep,
-        ...(simulated || storageOk !== true ? {} : { saveProfile: profileSaveHook() }),
+        ...(simulated ? {} : { saveProfile: profileSaveHook() }),
         onStart: (plan, index, total) => patch((v) => ({ ...v, current: { plan, index, total } })),
         onRecord: (record) => patch((v) => ({ ...v, records: [...v.records, record] })),
         onSave,
@@ -106,7 +104,7 @@ export function usePersonRun() {
 
   /** Accepts one candidate of a provider that needs review; it may fetch the full profile (and use credits). */
   const accept = useCallback(
-    async (providerId: ProviderCode, index: number, storageOk: boolean | null) => {
+    async (providerId: ProviderCode, index: number) => {
       const v = viewRef.current;
       const record = v?.records.find((r) => r.plan.providerId === providerId && r.summary.outcomes.some((o) => o.result === 'requiere_revision'));
       const outcome = record?.summary.outcomes.find((o) => o.result === 'requiere_revision');
@@ -119,7 +117,7 @@ export function usePersonRun() {
         simulated,
         transport: captureTransport(transport.current, record.calls),
         saveProfile:
-          !simulated && storageOk === true
+          !simulated
             ? async (args) => {
                 onSave({ providerId, status: 'saving' });
                 const id = await profileSaveHook()(args);

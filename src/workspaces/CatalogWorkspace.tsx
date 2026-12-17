@@ -61,8 +61,6 @@ interface Props {
   onOpenSettings: () => void;
   /** `examples` and `synthetic` answer without calling the service: they touch neither the balance nor the credits. */
   dataMode: DataMode;
-  /** Whether the test database is configured; null while unknown. */
-  storageOk: boolean | null;
 }
 
 /** Key added to the saved request so a saved answer can be matched to the operation that produced it. */
@@ -125,7 +123,7 @@ function round(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-export function CatalogWorkspace({ provider, active, railSlot, configured, onOpenSettings, dataMode, storageOk }: Props) {
+export function CatalogWorkspace({ provider, active, railSlot, configured, onOpenSettings, dataMode }: Props) {
   const simulated = dataMode !== 'real';
   const synthetic = dataMode === 'synthetic';
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -191,7 +189,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, onOpe
   const result = synthetic && rawResult?.source.historical ? null : rawResult;
   /** Only some operations are saved (and so have a history); see `persistence` in the provider. */
   const rule = op ? provider.persistence?.[op.path] : undefined;
-  const history = useHistory({ enabled: active && !synthetic && rule !== undefined, storage: storageOk, tipo: rule?.type ?? null, preset: null, limite: 60 });
+  const history = useHistory({ enabled: active && !synthetic && rule !== undefined, tipo: rule?.type ?? null, preset: null, limite: 60 });
   const ofOperation = useCallback(
     (item: HistoryItem) => typeof item.cuerpo === 'object' && item.cuerpo !== null && (item.cuerpo as Record<string, unknown>)[OPERATION_KEY] === op?.path,
     [op],
@@ -337,7 +335,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, onOpe
       // Only profile enrichment is saved, and never with personal contact data.
       const persist = provider.persistence?.[op.path];
       setSaves((s) => ({ ...s, [op.id]: { status: 'idle' } }));
-      if (storageOk && persist && (persist.when?.(request.params) ?? true)) {
+      if (persist && (persist.when?.(request.params) ?? true)) {
         void save(op.id, {
           tipo: persist.type,
           preset: null,
@@ -795,7 +793,7 @@ export function CatalogWorkspace({ provider, active, railSlot, configured, onOpe
                   <div>
                     <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
                     <CostLine result={result} plan={plan} />
-                    {storageOk && rule && !result.source.simulated && !result.source.historical && op && (
+                    {rule && !result.source.simulated && !result.source.historical && op && (
                       <SaveStatus
                         state={saves[op.id] ?? { status: 'idle' }}
                         onRetry={() => {

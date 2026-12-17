@@ -209,23 +209,15 @@ export function StorageLine({ view }: { view: RunView }) {
     return view.cfg.mode === 'simulacion' ? (
       <p className="save-status" role="status">
         <Database />
-        Esta simulación no se guarda en la base de pruebas.
+        Esta simulación no se guarda en este navegador.
       </p>
     ) : null;
-  }
-  if (s.kind === 'not_configured') {
-    return (
-      <p className="save-status" role="status">
-        <Database />
-        Este lote no se guardará: la base de pruebas no está habilitada.
-      </p>
-    );
   }
   if (s.kind === 'error') {
     return (
       <p className="save-status" role="status">
         <Database />
-        No se pudo crear el lote en la base de pruebas. No podrás reabrir estos resultados desde Lotes guardados; expórtalos antes de cerrar la pestaña.
+        No se pudo crear el lote en este navegador. No podrás reabrir estos resultados desde Lotes guardados; expórtalos antes de cerrar la pestaña.
       </p>
     );
   }
@@ -236,7 +228,7 @@ export function StorageLine({ view }: { view: RunView }) {
   return (
     <p className="save-status" role="status">
       <Database />
-      {s.kind === 'saving' ? 'Guardando en la base de pruebas' : partial ? 'Guardado parcial' : 'Lote guardado'} · lote N.º {s.idLote}
+      {s.kind === 'saving' ? 'Guardando en este navegador' : partial ? 'Guardado parcial' : 'Lote guardado'} · lote N.º {s.idLote}
       {s.failures > 0 && ` · Escrituras sin confirmar: ${s.failures}.`}
       {unsavedProfiles > 0 && ` · Fichas sin guardado confirmado: ${unsavedProfiles}. Exporta los resultados antes de cerrar esta pestaña.`}
       {view.cfg.mode === 'simulacion' ? ' Solo se registran resultados de simulación, no fichas reales.' :

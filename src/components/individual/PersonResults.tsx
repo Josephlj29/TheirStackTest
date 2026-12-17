@@ -16,7 +16,6 @@ import { ProviderSourceSheet } from './ProviderSourceSheet';
 
 interface Props {
   view: PersonRunView;
-  storageOk: boolean | null;
   onAccept: (providerId: ProviderCode, index: number) => Promise<void>;
   onDiscard: (providerId: ProviderCode) => void;
   onRetrySave: (providerId: ProviderCode) => void;
@@ -40,7 +39,7 @@ function ResultTag({ result }: { result: ProviderResult['result'] }) {
 }
 
 /** Results of a run: figure, comparison table, methods, review of doubtful matches and every attempt, each with its Fuente. */
-export const PersonResults = forwardRef<HTMLHeadingElement, Props>(function PersonResults({ view, storageOk, onAccept, onDiscard, onRetrySave }, headingRef) {
+export const PersonResults = forwardRef<HTMLHeadingElement, Props>(function PersonResults({ view, onAccept, onDiscard, onRetrySave }, headingRef) {
   const simulated = view.mode === 'simulacion';
   const [sourceOf, setSourceOf] = useState<ProviderCode[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -159,7 +158,7 @@ export const PersonResults = forwardRef<HTMLHeadingElement, Props>(function Pers
         <div className="cuadro-foot">
           <Fuente text={`${fuente}. Los datos del perfil salen de la respuesta de cada proveedor, sin completarlos con otro`} />
         </div>
-        {!simulated && storageOk === true && (
+        {!simulated && (
           <div className="ind-saves">
             {results.map((r) => {
               const state = view.saves[r.providerId];
@@ -172,7 +171,6 @@ export const PersonResults = forwardRef<HTMLHeadingElement, Props>(function Pers
             })}
           </div>
         )}
-        {!simulated && storageOk !== true && <p className="cell-sub ind-notes-line">La base de pruebas no está habilitada: las fichas encontradas no se guardan.</p>}
       </section>
 
       {methodsNumber !== null && (

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/relay.ts": { "maxDuration": 120 },
+    "api/people.ts": { "maxDuration": 90 },
+    "api/key-status.ts": { "maxDuration": 10 }
+  },
+  "rewrites": [
+    { "source": "/api-theirstack/:path*", "destination": "/api/relay?__prov=theirstack&__path=:path*" },
+    { "source": "/api-enrichlayer/:path*", "destination": "/api/relay?__prov=enrichlayer&__path=:path*" },
+    { "source": "/api-crustdata/:path*", "destination": "/api/relay?__prov=crustdata&__path=:path*" },
+    { "source": "/__people/:path*", "destination": "/api/people?__path=:path*" },
+    { "source": "/__key-status", "destination": "/api/key-status" }
+  ]
+}

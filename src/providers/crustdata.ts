@@ -200,7 +200,7 @@ export const crustdata: ProviderDefinition = {
       { label: 'Reproducibilidad:', text: 'cada resultado tiene su nota «Fuente» con la solicitud exacta y el JSON crudo.' },
       {
         label: 'Guardado:',
-        text: 'solo se guardan en la base de pruebas los perfiles de personas y empresas que consultas en «Reales», sin emails ni teléfonos personales. Las demás consultas no se guardan.',
+        text: 'solo se guardan en este navegador los perfiles de personas y empresas que consultas en «Reales», sin emails ni teléfonos personales. Las demás consultas no se guardan.',
       },
     ],
   },

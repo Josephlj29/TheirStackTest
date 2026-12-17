@@ -133,7 +133,6 @@ export default function App() {
             railSlot={railSlot}
             configured={configured(p)}
             dataMode={modeOf(p)}
-            storageOk={status ? status.storageConfigured : null}
             onOpenSettings={() => chooseArea('configuracion')}
           />
         ) : (
@@ -144,19 +143,18 @@ export default function App() {
             railSlot={railSlot}
             configured={configured(p)}
             dataMode={modeOf(p)}
-            storageOk={status ? status.storageConfigured : null}
             onOpenSettings={() => chooseArea('configuracion')}
           />
         ),
       )}
 
-      {area === 'configuracion' && <ConfigWorkspace serverProviders={status ? status.providers : null} storageOk={status ? status.storageConfigured : null} />}
+      {area === 'configuracion' && <ConfigWorkspace serverProviders={status ? status.providers : null} deployment={status?.deployment} />}
 
       {individualOpened && !status && area === 'individual' && (
         <main className="work" role="status">Comprobando los proveedores configurados…</main>
       )}
       {individualOpened && status && (
-        <IndividualWorkspace active={area === 'individual'} railSlot={railSlot} serverProviders={status.providers} storageOk={status.storageConfigured} onOpenSettings={() => chooseArea('configuracion')} request={individualRequest} />
+        <IndividualWorkspace active={area === 'individual'} railSlot={railSlot} serverProviders={status.providers} onOpenSettings={() => chooseArea('configuracion')} request={individualRequest} />
       )}
 
       {batchOpened && !status && area === 'lotes' && (

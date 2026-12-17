@@ -1,6 +1,6 @@
-// Writes a run to the test database as it happens: the lote and its records first, then every attempt and every
-// final outcome, one request at a time and in order. A write that keeps failing is counted, never thrown: the run
-// must not stop because the database did.
+// Writes a run to this browser as it happens: the lote and its records first, then every attempt and every final
+// outcome, one write at a time and in order. A write that keeps failing is counted, never thrown: the run must not
+// stop because saving did.
 
 import type { RegistrarResult } from '../../api/batch';
 import type { AttemptRecord, BatchConfig, BatchState, Lead, LeadOutcome } from './types';
@@ -18,7 +18,7 @@ export interface BatchApi {
   actualizarEstado: (idLote: number, estado: BatchState) => Promise<Base>;
 }
 
-export type RecorderCreation = { status: 'ok'; recorder: BatchRecorder } | { status: 'not_configured' } | { status: 'error' };
+export type RecorderCreation = { status: 'ok'; recorder: BatchRecorder } | { status: 'error' };
 
 const RETRIES = 2;
 
@@ -37,7 +37,6 @@ export class BatchRecorder {
   /** Registers the lote and its records, and marks the lote as running. */
   static async create(nombre: string, cfg: BatchConfig, leads: Lead[], api: BatchApi, onChange?: () => void): Promise<RecorderCreation> {
     const res = await api.registrarLote(buildRegistrarPayload(nombre, cfg, leads));
-    if (res.error === 'not_configured') return { status: 'not_configured' };
     if (!res.ok || typeof res.idLote !== 'number' || !res.registros) return { status: 'error' };
     const map = new Map(res.registros.map((r) => [r.idOportunidad, r.idRegistro] as const));
     const recorder = new BatchRecorder(res.idLote, map, api, onChange);

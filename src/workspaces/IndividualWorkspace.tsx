@@ -13,14 +13,13 @@ interface Props {
   /** What the server holds: the tester's own keys come from the browser. */
   serverProviders: ServiceStatus['providers'];
   /** Whether the test database is enabled; null while unknown. */
-  storageOk: boolean | null;
   onOpenSettings: () => void;
   /** The tester chose "<provider> · consulta individual" in Explorar: that provider arrives alone. */
   request: { provider: ProviderCode; nonce: number } | null;
 }
 
 /** "Individual": one record, several providers, compared. The rail lists what can be looked up; each capability is a screen of its own. */
-export function IndividualWorkspace({ active, railSlot, serverProviders, storageOk, onOpenSettings, request }: Props) {
+export function IndividualWorkspace({ active, railSlot, serverProviders, onOpenSettings, request }: Props) {
   const browserKeys = useProviderKeys();
   const states = useMemo(() => keyStates(browserKeys, serverProviders), [browserKeys, serverProviders]);
   const theirstackKey = useMemo(() => keyStateOf('theirstack', browserKeys, serverProviders), [browserKeys, serverProviders]);
@@ -65,7 +64,7 @@ export function IndividualWorkspace({ active, railSlot, serverProviders, storage
       <main className="work" hidden={!active}>
         {CAPABILITIES.filter((c) => visited.includes(c.id)).map((c) => (
           <div key={c.id} hidden={c.id !== current} className="ind-screen">
-            {c.render({ keyStates: states, theirstackKey, storageOk, onOpenSettings, preselect })}
+            {c.render({ keyStates: states, theirstackKey, onOpenSettings, preselect })}
           </div>
         ))}
       </main>

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { downloadText } from '../components/batch/SampleStep';
+import { Download, Info } from '../components/Icons';
 import { runKeyCheck } from '../lib/keys/check';
 import { KEY_PROVIDERS, type KeyProviderId } from '../lib/keys/constants';
 import {
@@ -15,20 +17,23 @@ import {
   type KeyCheck,
   type StoredKey,
 } from '../lib/keys/store';
+import { buildExport, clearAll, exportFileName, formatBytes, importExport, importMessage, storageStats } from '../lib/storage/exchange';
+import type { StorageStats } from '../lib/storage/types';
+import { VOLATILE_NOTE } from '../lib/storage/useVolatile';
 
 interface Props {
   /** Which providers the server holds a key for (booleans only); null while unknown. */
   serverProviders: Partial<Record<KeyProviderId, boolean>> | null;
-  /** Whether the test database is configured; null while unknown. */
-  storageOk: boolean | null;
+  /** 'vercel' means the server holds no keys, so nothing here may mention the administrator's keys. */
+  deployment?: 'vercel' | 'local';
 }
 
 const fmtMoney = (n: number) => n.toLocaleString('es-PE');
 const fmtTime = (at: number) => new Date(at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
 
-function originOf(own: StoredKey | null, server: boolean): string {
+function originOf(own: StoredKey | null, server: boolean, deployment?: 'vercel' | 'local'): string {
   if (own) return own.remember ? 'Tuya · este navegador' : 'Tuya · solo esta pestaña';
-  return server ? 'Del administrador' : 'Sin clave';
+  return server && deployment !== 'vercel' ? 'Del administrador' : 'Sin clave';
 }
 
 /** What the "Estado" column says about the tester's own key. */
@@ -70,7 +75,153 @@ function StatusCell({ own, checking }: { own: StoredKey | null; checking: boolea
   }
 }
 
-export function ConfigWorkspace({ serverProviders, storageOk }: Props) {
+type DataNotice = { kind: 'ok' | 'error'; text: string } | null;
+
+/** What this browser holds (consultas and lotes), with the way to take it out, bring it back, or erase it. */
+function SavedData() {
+  const [stats, setStats] = useState<StorageStats | null>(null);
+  const [statsFailed, setStatsFailed] = useState(false);
+  const [busy, setBusy] = useState<'export' | 'import' | 'clear' | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [notice, setNotice] = useState<DataNotice>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const eraseButton = useRef<HTMLButtonElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setStats(await storageStats());
+      setStatsFailed(false);
+    } catch {
+      setStatsFailed(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (confirming) cancelButton.current?.focus();
+  }, [confirming]);
+
+  const empty = stats !== null && stats.consultas === 0 && stats.lotes === 0;
+
+  const exportAll = async () => {
+    setBusy('export');
+    setNotice(null);
+    try {
+      const doc = await buildExport();
+      downloadText(exportFileName(), JSON.stringify(doc, null, 2), 'application/json');
+      setNotice({ kind: 'ok', text: `Se exportaron ${doc.consultas.length} consultas y ${doc.lotes.length} lotes.` });
+    } catch {
+      setNotice({ kind: 'error', text: 'No se pudo preparar el archivo. Inténtalo de nuevo.' });
+    }
+    setBusy(null);
+  };
+
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy('import');
+    setNotice(null);
+    try {
+      const result = await importExport(await file.text());
+      setNotice(result.ok ? { kind: 'ok', text: importMessage(result) } : { kind: 'error', text: result.error });
+    } catch {
+      setNotice({ kind: 'error', text: 'No se pudo leer el archivo.' });
+    }
+    if (fileInput.current) fileInput.current.value = '';
+    await load();
+    setBusy(null);
+  };
+
+  const closeConfirm = () => {
+    setConfirming(false);
+    window.setTimeout(() => eraseButton.current?.focus(), 0);
+  };
+
+  const erase = async () => {
+    setBusy('clear');
+    const res = await clearAll();
+    setNotice(res.ok ? { kind: 'ok', text: 'Se borraron los datos de esta pestaña.' } : { kind: 'error', text: 'No se pudo borrar. Inténtalo de nuevo.' });
+    await load();
+    setBusy(null);
+    closeConfirm();
+  };
+
+  return (
+    <section className="filters key-user data-saved" aria-labelledby="data-title">
+      <div className="batch-section">
+        <h2 id="data-title">Datos temporales de esta pestaña</h2>
+        {statsFailed ? (
+          <p className="param-error" role="alert">
+            No se pudo leer lo que hay guardado.{' '}
+            <button type="button" className="text-button" onClick={() => void load()}>
+              Reintentar
+            </button>
+          </p>
+        ) : (
+          <dl className="data-counts" aria-busy={stats === null}>
+            <div>
+              <dt>Consultas</dt>
+              <dd>{stats ? stats.consultas.toLocaleString('es-PE') : '…'}</dd>
+            </div>
+            <div>
+              <dt>Lotes</dt>
+              <dd>{stats ? stats.lotes.toLocaleString('es-PE') : '…'}</dd>
+            </div>
+            <div>
+              <dt>Tamaño aproximado</dt>
+              <dd>{stats ? formatBytes(stats.bytes) : '…'}</dd>
+            </div>
+          </dl>
+        )}
+        <p className="notice data-volatile">
+          <Info />
+          {VOLATILE_NOTE} Las exportaciones se descargan solo si las pedís.
+        </p>
+
+        <div className="data-actions">
+          <button type="button" className="secondary" disabled={busy !== null || empty} aria-busy={busy === 'export'} title={empty ? 'Aún no hay nada guardado para exportar.' : undefined} onClick={() => void exportAll()}>
+            <Download />
+            {busy === 'export' ? 'Exportando…' : 'Exportar todo'}
+          </button>
+          <button type="button" className="secondary" disabled={busy !== null} aria-busy={busy === 'import'} onClick={() => fileInput.current?.click()}>
+            {busy === 'import' ? 'Importando…' : 'Importar'}
+          </button>
+          <input ref={fileInput} className="sr-only" type="file" accept="application/json,.json" tabIndex={-1} aria-label="Archivo exportado para importar" onChange={(e) => void importFile(e.target.files?.[0])} />
+          <button type="button" className="secondary data-erase" ref={eraseButton} disabled={busy !== null || empty || confirming} title={empty ? 'No hay nada que borrar.' : undefined} onClick={() => setConfirming(true)}>
+            Borrar todo
+          </button>
+        </div>
+
+        {confirming && stats && (
+          <div className="data-confirm" role="group" aria-labelledby="data-confirm-text" onKeyDown={(e) => e.key === 'Escape' && closeConfirm()}>
+            <p id="data-confirm-text">
+              ¿Borrar {stats.consultas.toLocaleString('es-PE')} {stats.consultas === 1 ? 'consulta' : 'consultas'} y {stats.lotes.toLocaleString('es-PE')} {stats.lotes === 1 ? 'lote' : 'lotes'} de esta pestaña? No se puede deshacer.
+            </p>
+            <div className="data-actions">
+              <button type="button" className="critical-button" disabled={busy !== null} onClick={() => void erase()}>
+                {busy === 'clear' ? 'Borrando…' : 'Borrar todo'}
+              </button>
+              <button type="button" className="secondary" ref={cancelButton} disabled={busy === 'clear'} onClick={closeConfirm}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {notice && (
+          <p className={notice.kind === 'error' ? 'param-error data-notice' : 'field-help data-notice'} role={notice.kind === 'error' ? 'alert' : 'status'}>
+            {notice.text}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function ConfigWorkspace({ serverProviders, deployment }: Props) {
   const keys = useProviderKeys();
   const [editing, setEditing] = useState<KeyProviderId | null>(null);
   const [draft, setDraft] = useState('');
@@ -176,7 +327,11 @@ export function ConfigWorkspace({ serverProviders, storageOk }: Props) {
       <header className="question">
         <div>
           <h1>Configuración</h1>
-          <p>Ingresa tus propias claves para probar con tu cuenta. Si un proveedor queda sin clave propia, se usa la del administrador, si existe.</p>
+          <p>
+            {deployment === 'vercel'
+              ? 'Ingresa tus propias claves para usar cada proveedor. Quedan solo en este navegador.'
+              : 'Ingresa tus propias claves para probar con tu cuenta. Si un proveedor queda sin clave propia, se usa la del administrador, si existe.'}
+          </p>
         </div>
       </header>
 
@@ -215,7 +370,7 @@ export function ConfigWorkspace({ serverProviders, storageOk }: Props) {
                   <tr key={id} className="key-row">
                     <td className="key-provider cell-title">{name}</td>
                     <td className="key-mask">{own ? maskKey(own.value) : '—'}</td>
-                    <td>{originOf(own, serverProviders?.[id] === true)}</td>
+                    <td>{originOf(own, serverProviders?.[id] === true, deployment)}</td>
                     <td>
                       <StatusCell own={own} checking={busy} />
                     </td>
@@ -308,7 +463,7 @@ export function ConfigWorkspace({ serverProviders, storageOk }: Props) {
 
         <div className="cuadro-foot">
           <p className="fuente key-fuente">
-            Las claves quedan solo en este navegador y viajan al servidor local en cada consulta. No se guardan en la base de datos, en el historial ni en las exportaciones.
+            Las claves quedan solo en este navegador y viajan al servidor local en cada consulta. No se guardan en el historial ni en las exportaciones.
           </p>
         </div>
       </section>
@@ -346,21 +501,18 @@ export function ConfigWorkspace({ serverProviders, storageOk }: Props) {
             </div>
           ) : (
             <p className="field-help" id="user-help">
-              Las consultas y lotes que guardes quedan registrados con este nombre.
+              Tu nombre se guarda con cada consulta y lote, y aparece en las exportaciones.
             </p>
           )}
           {userSaved && (
             <p className="field-help" role="status">
-              {userSaved === 'saved' ? 'Nombre guardado en este navegador.' : 'Nombre quitado. Se usa el nombre por defecto del servidor.'}
+              {userSaved === 'saved' ? 'Nombre guardado en este navegador.' : 'Nombre quitado.'}
             </p>
           )}
         </form>
       </section>
 
-      <p className="key-storage">
-        Almacenamiento de resultados:{' '}
-        {storageOk === null ? 'comprobando…' : storageOk ? 'conectado' : 'no configurado; lo activa el administrador del servidor.'}
-      </p>
+      <SavedData />
     </main>
   );
 }

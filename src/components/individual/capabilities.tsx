@@ -18,7 +18,6 @@ export interface CapabilityContext {
   /** Where the key of TheirStack comes from (it offers no person data, so it is not in `keyStates`). */
   theirstackKey: KeyState;
   /** Whether the test database is enabled; null while unknown. */
-  storageOk: boolean | null;
   onOpenSettings: () => void;
   /** Set when the tester arrives from the provider selector of Explorar. */
   preselect: { provider: ProviderCode; nonce: number } | null;
@@ -40,19 +39,19 @@ export const CAPABILITIES: Capability[] = [
     id: 'persona',
     label: 'Persona',
     summary: 'Enriquecer el perfil de una persona',
-    render: (ctx) => <PersonaScreen keyStates={ctx.keyStates} storageOk={ctx.storageOk} onOpenSettings={ctx.onOpenSettings} preselect={ctx.preselect} />,
+    render: (ctx) => <PersonaScreen keyStates={ctx.keyStates} onOpenSettings={ctx.onOpenSettings} preselect={ctx.preselect} />,
   },
   {
     id: 'empresa',
     label: 'Empresa',
     summary: 'Enriquecer los datos de una empresa',
-    render: (ctx) => <EmpresaScreen keyStates={lookupKeyStates(ctx)} storageOk={ctx.storageOk} onOpenSettings={ctx.onOpenSettings} />,
+    render: (ctx) => <EmpresaScreen keyStates={lookupKeyStates(ctx)} onOpenSettings={ctx.onOpenSettings} />,
   },
   {
     id: 'ofertas',
     label: 'Ofertas de empleo',
     summary: 'Buscar ofertas de empleo de una empresa',
-    render: (ctx) => <OfertasScreen keyStates={lookupKeyStates(ctx)} storageOk={ctx.storageOk} onOpenSettings={ctx.onOpenSettings} />,
+    render: (ctx) => <OfertasScreen keyStates={lookupKeyStates(ctx)} onOpenSettings={ctx.onOpenSettings} />,
   },
 ];
 

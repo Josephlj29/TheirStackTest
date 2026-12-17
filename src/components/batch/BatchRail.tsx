@@ -1,9 +1,10 @@
 import type { LoteItem } from '../../api/batch';
 import { STATE_LABEL } from '../../lib/batch/labels';
 import { formatSavedAt } from '../HistoryBar';
+import { useVolatile, VOLATILE_NOTE } from '../../lib/storage/useVolatile';
 import { Plus } from '../Icons';
 
-export type LoteListView = { state: 'loading' } | { state: 'unavailable' } | { state: 'error' } | { state: 'ready'; items: LoteItem[] };
+export type LoteListView = { state: 'loading' } | { state: 'error' } | { state: 'ready'; items: LoteItem[] };
 
 interface Props {
   list: LoteListView;
@@ -20,6 +21,7 @@ interface Props {
 
 /** What the rail shows in the "Lotes" area: "Nuevo lote" on top and the saved lotes below. */
 export function BatchRailBody({ list, selectedId, onSelect, onNew, onReload, newDisabled, creating }: Props) {
+  const volatile = useVolatile();
   return (
     <>
       <div className="rail-new">
@@ -30,20 +32,20 @@ export function BatchRailBody({ list, selectedId, onSelect, onNew, onReload, new
       </div>
 
       <h2 className="rail-heading" id="lotes-heading">
-        Lotes guardados
+        Lotes de esta pestaña
       </h2>
+
+      {volatile && (
+        <div className="rail-note">
+          <p>{VOLATILE_NOTE}</p>
+        </div>
+      )}
 
       {list.state === 'loading' && (
         <div className="rail-skeleton" role="status" aria-label="Cargando lotes">
           {[0, 1, 2].map((i) => (
             <span className="skeleton" key={i} />
           ))}
-        </div>
-      )}
-
-      {list.state === 'unavailable' && (
-        <div className="rail-note">
-          <p>Los lotes guardados aparecerán cuando se habilite la base de pruebas.</p>
         </div>
       )}
 
@@ -58,7 +60,7 @@ export function BatchRailBody({ list, selectedId, onSelect, onNew, onReload, new
 
       {list.state === 'ready' && list.items.length === 0 && (
         <div className="rail-note">
-          <p>Aún no hay lotes guardados.</p>
+          <p>Aún no hay lotes en esta pestaña.</p>
         </div>
       )}
 

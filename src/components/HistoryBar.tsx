@@ -36,13 +36,12 @@ export function HistoryBar({ list, selectedId, onSelect, showPreset = false, all
 
   const items = filter ? list.items.filter(filter) : list.items;
   let note: string | null = null;
-  if (list.state === 'unavailable') note = 'El historial estará disponible cuando se habilite la base de pruebas.';
-  else if (list.state === 'loading') note = 'Buscando búsquedas guardadas…';
+  if (list.state === 'loading') note = 'Buscando búsquedas guardadas…';
   else if (list.state === 'error') note = 'No se pudo leer el historial.';
-  else if (items.length === 0) note = 'Aún no hay búsquedas guardadas.';
+  else if (items.length === 0) note = 'Aún no hay búsquedas guardadas en este navegador.';
 
   return (
-    <section className="history-bar" aria-label="Historial de búsquedas guardadas">
+    <section className="history-bar" aria-label="Historial de búsquedas guardadas en este navegador">
       {note ? (
         <p className="history-note" role="status">
           <Database />
@@ -67,7 +66,7 @@ export function HistoryBar({ list, selectedId, onSelect, showPreset = false, all
           }}
         />
       )}
-      {allPresets && list.state !== 'unavailable' && (
+      {allPresets && (
         <label className="toggle-field">
           <input type="checkbox" checked={allPresets.checked} onChange={(e) => allPresets.onChange(e.target.checked)} />
           Ver todos los presets

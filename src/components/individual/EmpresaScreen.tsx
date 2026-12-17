@@ -17,7 +17,6 @@ import { DataModeSwitch, CostTable, ProviderPicker, type PickerItem } from './sh
 export interface EmpresaProps {
   /** Where the key of each provider comes from. */
   keyStates: Record<LookupProviderId, KeyState>;
-  storageOk: boolean | null;
   onOpenSettings: () => void;
 }
 
@@ -37,7 +36,7 @@ const HINTS: Partial<Record<CompanyField, string>> = {
   country: 'Acota la búsqueda por nombre en TheirStack, EnrichLayer y People Data Labs.',
 };
 
-export function EmpresaScreen({ keyStates, storageOk, onOpenSettings }: EmpresaProps) {
+export function EmpresaScreen({ keyStates, onOpenSettings }: EmpresaProps) {
   const [form, setForm] = useState<CompanyForm>(EMPTY_COMPANY_FORM);
   const [selected, setSelected] = useState<Record<LookupProviderId, boolean>>(() => Object.fromEntries(LOOKUP_PROVIDERS.map((id) => [id, true])) as Record<LookupProviderId, boolean>);
   const [options, setOptions] = useState<CompanyOptions>(DEFAULT_COMPANY_OPTIONS);
@@ -88,7 +87,7 @@ export function EmpresaScreen({ keyStates, storageOk, onOpenSettings }: EmpresaP
   }
 
   const begin = () => {
-    void run.start({ adapters: runList.map((p) => p.adapter), input, options, mode, storageOk });
+    void run.start({ adapters: runList.map((p) => p.adapter), input, options, mode });
   };
 
   const request = () => {
@@ -114,7 +113,7 @@ export function EmpresaScreen({ keyStates, storageOk, onOpenSettings }: EmpresaP
         value: rows.map((r) => `${LOOKUP_PROVIDER_LABEL[r.id]} ${r.estimate.accountPriced ? `${ACCOUNT_PRICED_CAP} cr. (según tu plan)` : r.estimate.unknown ? 'se informa al terminar' : `${formatCredits(r.estimate.max)} cr.`}`).join(' · '),
       },
     ],
-    note: 'Es el máximo posible: casi siempre se gasta menos. Los proveedores se consultan uno tras otro y puedes detener la búsqueda cuando quieras. Los resultados de EnrichLayer, Crustdata y TheirStack se guardan en la base de pruebas.',
+    note: 'Es el máximo posible: casi siempre se gasta menos. Los proveedores se consultan uno tras otro y puedes detener la búsqueda cuando quieras. Los resultados de EnrichLayer, Crustdata y TheirStack se guardan en este navegador.',
     allowSkip: false,
     confirmLabel: 'Buscar y gastar créditos',
   });
@@ -156,7 +155,7 @@ export function EmpresaScreen({ keyStates, storageOk, onOpenSettings }: EmpresaP
       <section className="filters batch-block" aria-label="Datos de la búsqueda">
         <div className="batch-section">
           <h2>Empresa</h2>
-          <p className="filter-note">Escribe lo que sepas: cada proveedor usa los datos que acepta. Los datos no se guardan en el navegador ni en la base de pruebas.</p>
+          <p className="filter-note">Escribe lo que sepas: cada proveedor usa los datos que acepta. Lo que escribes aquí no se guarda.</p>
           <CompanyFields form={form} errors={errors} disabled={running} idPrefix="emp" countryLabel="País (opcional)" hints={HINTS} onChange={(field, value) => setForm((f) => ({ ...f, [field]: value }))} />
         </div>
 
@@ -242,7 +241,7 @@ export function EmpresaScreen({ keyStates, storageOk, onOpenSettings }: EmpresaP
       </div>
 
       {view ? (
-        <EmpresaResults ref={resultsRef} view={view} storageOk={storageOk} onRetrySave={(id) => void run.retrySave(id)} onOpenSettings={onOpenSettings} />
+        <EmpresaResults ref={resultsRef} view={view} onRetrySave={(id) => void run.retrySave(id)} onOpenSettings={onOpenSettings} />
       ) : (
         <section className="state ind-empty" aria-labelledby="emp-empty-title">
           <h2 id="emp-empty-title">Aún no hay resultados</h2>

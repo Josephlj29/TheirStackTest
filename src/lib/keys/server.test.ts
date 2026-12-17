@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickKey, pickUser } from './server';
+import { pickKey } from './server';
 
 const ENV = 'env-key-from-server';
 
@@ -27,15 +27,5 @@ describe('pickKey', () => {
     expect(() => pickKey(null as unknown as string, undefined as unknown as string)).not.toThrow();
     expect(pickKey(null as unknown as string, undefined as unknown as string)).toBe('');
     expect(() => pickKey({} as unknown as string, ENV)).not.toThrow();
-  });
-});
-
-describe('pickUser', () => {
-  it('uses a valid name and otherwise the default', () => {
-    expect(pickUser('ana.perez', 'scraping.test')).toBe('ana.perez');
-    expect(pickUser('ana perez', 'scraping.test')).toBe('scraping.test');
-    expect(pickUser(['ana'], 'scraping.test')).toBe('scraping.test');
-    expect(pickUser(undefined, 'scraping.test')).toBe('scraping.test');
-    expect(pickUser('x'.repeat(51), 'scraping.test')).toBe('scraping.test');
   });
 });

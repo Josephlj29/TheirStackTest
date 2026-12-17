@@ -28,7 +28,7 @@ function viewOf<R>(runs: ProviderRun<R>[], providers: LookupProviderId[], mode: 
 const simulated = () => envOf(createSimulatedCallTransport(11, { delayMs: [0, 0], now: () => NOW }));
 
 describe('the company screen before a search', () => {
-  const html = renderToStaticMarkup(createElement(EmpresaScreen, { keyStates: states(['lusha', 'theirstack']), storageOk: true, onOpenSettings: noop }));
+  const html = renderToStaticMarkup(createElement(EmpresaScreen, { keyStates: states(['lusha', 'theirstack']), onOpenSettings: noop }));
 
   it('shows the heading, the four labelled fields, the five providers with their key state and the estimate', () => {
     expect(html).toContain('Enriquecer una empresa');
@@ -58,7 +58,7 @@ describe('the company screen before a search', () => {
 });
 
 describe('the job-offer screen before a search', () => {
-  const html = renderToStaticMarkup(createElement(OfertasScreen, { keyStates: states(['theirstack']), storageOk: false, onOpenSettings: noop }));
+  const html = renderToStaticMarkup(createElement(OfertasScreen, { keyStates: states(['theirstack']), onOpenSettings: noop }));
 
   it('shows the heading, the fields, the periods and the quantities', () => {
     expect(html).toContain('Ofertas de empleo de una empresa');
@@ -86,7 +86,7 @@ describe('the results of a simulated company search', () => {
   it('numbers the figure and the tables, stamps the simulation, and gives every column a scope and a Fuente', async () => {
     const runs = await runAll(COMPANY_ADAPTERS, INPUT, DEFAULT_COMPANY_OPTIONS, simulated());
     const view = viewOf<CompanyFound>(runs, runs.map((r) => r.providerId));
-    const html = renderToStaticMarkup(createElement(EmpresaResults, { view, storageOk: false, onRetrySave: noop, onOpenSettings: noop }));
+    const html = renderToStaticMarkup(createElement(EmpresaResults, { view, onRetrySave: noop, onOpenSettings: noop }));
     expect(html).toContain('Gráfico 1.');
     expect(html).toContain('Campos encontrados por proveedor');
     expect(html).toContain('Cuadro 2.');
@@ -99,24 +99,22 @@ describe('the results of a simulated company search', () => {
     expect(html.match(/scope="col"/g)?.length).toBeGreaterThanOrEqual(6);
     expect(html.match(/Ver solicitudes y JSON/g)?.length).toBe(5);
     expect(html).toContain('Ver más');
-    expect(html).toContain('Simulación: no se guarda nada en la base de pruebas.');
+    expect(html).toContain('Simulación: no se guarda nada en este navegador.');
     expect(html).toContain('No se gastaron créditos.');
   });
 
-  it('says what is saved in a real run and what is not, and why', async () => {
+  it('says what is saved in this browser in a real run and what is not, and why', async () => {
     const runs = await runAll(COMPANY_ADAPTERS, INPUT, DEFAULT_COMPANY_OPTIONS, simulated());
     const view = viewOf<CompanyFound>(runs, runs.map((r) => r.providerId), 'real');
-    const html = renderToStaticMarkup(createElement(EmpresaResults, { view, storageOk: true, onRetrySave: noop, onOpenSettings: noop }));
+    const html = renderToStaticMarkup(createElement(EmpresaResults, { view, onRetrySave: noop, onOpenSettings: noop }));
     expect(html).not.toContain('Respuesta simulada');
-    expect(html.match(/Este resultado no se guarda: el proveedor no tiene registro en la base\./g)?.length).toBe(2);
+    expect(html.match(/Este resultado no se guarda: no hay un formato de guardado para este proveedor\./g)?.length).toBe(2);
     expect(html.match(/Pendiente de guardar\./g)?.length).toBe(3);
-    const off = renderToStaticMarkup(createElement(EmpresaResults, { view, storageOk: false, onRetrySave: noop, onOpenSettings: noop }));
-    expect(off).toContain('La base de pruebas no está habilitada');
   });
 
   it('tells a provider that failed what to do, with the way to Configuración for a key', () => {
     const failed: ProviderRun<CompanyFound> = { providerId: 'crustdata', status: 'error', data: null, reason: null, failure: { kind: 'key', status: 401, message: 'Crustdata rechazó la clave.', fix: 'Revísala en Configuración.', settings: true }, calls: [], credits: 0, creditsEstimated: false, ms: null, save: null };
-    const html = renderToStaticMarkup(createElement(EmpresaResults, { view: viewOf([failed], ['crustdata'], 'real'), storageOk: true, onRetrySave: noop, onOpenSettings: noop }));
+    const html = renderToStaticMarkup(createElement(EmpresaResults, { view: viewOf([failed], ['crustdata'], 'real'), onRetrySave: noop, onOpenSettings: noop }));
     expect(html).toContain('Crustdata rechazó la clave.');
     expect(html).toContain('Ir a Configuración');
     expect(html).toContain('No se hizo ninguna solicitud');
@@ -137,7 +135,7 @@ describe('the results of a simulated job-offer search', () => {
   it('has two figures, the merged table with a tab per provider, safe links and the requests', async () => {
     const runs = await runAll(JOBS_ADAPTERS, INPUT, { ...DEFAULT_JOBS_OPTIONS, max: 25 }, simulated());
     const view = viewOf<JobsFound>(runs, runs.map((r) => r.providerId));
-    const html = renderToStaticMarkup(createElement(OfertasResults, { view, storageOk: false, onRetrySave: noop, onOpenSettings: noop }));
+    const html = renderToStaticMarkup(createElement(OfertasResults, { view, onRetrySave: noop, onOpenSettings: noop }));
     expect(html).toContain('Gráfico 1.');
     expect(html).toContain('Ofertas encontradas por proveedor');
     expect(html).toContain('Gráfico 2.');
@@ -150,7 +148,7 @@ describe('the results of a simulated job-offer search', () => {
     expect(html).toContain('target="_blank" rel="noopener noreferrer"');
     expect(html).not.toMatch(/<a [^>]*href="(?!https?:)/);
     expect(html.match(/Ver solicitudes y JSON/g)?.length).toBe(3);
-    expect(html).toContain('Simulación: no se guarda nada en la base de pruebas.');
+    expect(html).toContain('Simulación: no se guarda nada en este navegador.');
   });
 
   it('marks an offer another provider also returned, and notes which providers had none', () => {
@@ -168,7 +166,7 @@ describe('the results of a simulated job-offer search', () => {
     });
     const miss: ProviderRun<JobsFound> = { providerId: 'enrichlayer', status: 'not_found', data: null, reason: 'EnrichLayer no tiene ofertas de esa empresa en ese período.', failure: null, calls: [], credits: 0, creditsEstimated: false, ms: null, save: null };
     const view = viewOf([run('theirstack', 'Analista de datos'), run('crustdata', 'ANALISTA DE DATOS'), miss], ['theirstack', 'crustdata', 'enrichlayer'], 'real');
-    const html = renderToStaticMarkup(createElement(OfertasResults, { view, storageOk: true, onRetrySave: noop, onOpenSettings: noop }));
+    const html = renderToStaticMarkup(createElement(OfertasResults, { view, onRetrySave: noop, onOpenSettings: noop }));
     expect(html).toContain('También en Crustdata');
     expect(html).toContain('También en TheirStack');
     expect(html).toContain('10/12/2026');

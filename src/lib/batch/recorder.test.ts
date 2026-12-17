@@ -75,9 +75,9 @@ describe('BatchRecorder', () => {
     expect(log[1].payload).toEqual({ idLote: 9, estado: 'en_ejecucion' });
   });
 
-  it('reports a missing database instead of failing', async () => {
-    const { api } = fakeApi({ registrarLote: async () => ({ ok: false, error: 'not_configured' }) });
-    expect((await BatchRecorder.create('x', defaultConfig(), leads, api)).status).toBe('not_configured');
+  it('reports a lote that could not be saved instead of failing', async () => {
+    const { api } = fakeApi({ registrarLote: async () => ({ ok: false, error: 'save_failed' }) });
+    expect((await BatchRecorder.create('x', defaultConfig(), leads, api)).status).toBe('error');
   });
 
   it('sends attempts and results keyed by the registro of each lead, in order', async () => {

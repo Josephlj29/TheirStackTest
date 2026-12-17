@@ -1,17 +1,16 @@
-// What travels between the browser and the test database (through the dev server's /__lote routes).
-// The payload builders and sanitizers are pure and shared by both sides: the browser builds payloads that carry
-// no contact data, and the server cleans whatever arrives again before it reaches the database.
+// What a lote keeps in this browser (see lib/storage/lotes.ts). The payload builders and sanitizers are pure: the
+// screens build payloads that carry no contact data, and the store cleans whatever arrives again before saving it.
 
 import { maskInText } from './normalize';
 import { LOOKUP_METHODS, type BatchConfig, type BatchState, type Lead, type MethodCode, type ProviderCode, type ResultCode } from './types';
 
 import { PROVIDER_CODES as PROVIDERS } from './config';
-/** The method catalog of the test database (`T_EnriquecimientoMetodo`) only knows these codes. */
+/** The method codes a lote keeps. */
 const METHODS: MethodCode[] = [...LOOKUP_METHODS.filter((m) => m !== 'linkedin'), 'perfil'];
 
 /**
- * Code the database stores for a method. A LinkedIn lookup is stored as `perfil` (a profile fetch by link), so the catalog
- * needs no migration; the link itself is never sent (see `urlPerfilOf`).
+ * Code a lote stores for a method. A LinkedIn lookup is stored as `perfil` (a profile fetch by link); the link itself is
+ * never stored (see `urlPerfilOf`).
  */
 export function dbMethodCode(method: MethodCode): MethodCode {
   return method === 'linkedin' ? 'perfil' : method;
@@ -217,41 +216,4 @@ export function sanitizeEstado(raw: unknown): { idLote: number; estado: BatchSta
 /** Public profile links only (http/https), at most 500 characters. */
 function cleanUrl(value: unknown): string | null {
   return typeof value === 'string' && /^https?:\/\/\S+$/i.test(value) ? value.slice(0, 500) : null;
-}
-
-/** Parameters of SP_LoteEnriquecimientoIntentoRegistrar (PostgREST wants them in lower case). */
-export function toIntentoRpc(i: IntentoPayload, user: string): Record<string, unknown> {
-  return {
-    p_idloteenriquecimientoregistro: i.idRegistro,
-    p_codigoproveedor: i.proveedor,
-    p_codigometodo: i.metodo,
-    p_codigoresultado: i.resultado,
-    p_posicion: i.posicion,
-    p_candidatocantidad: i.candidatos,
-    p_confianza: i.confianza,
-    p_creditousado: i.credito,
-    p_escreditoestimado: i.esCreditoEstimado,
-    p_duracionms: i.duracionMs,
-    p_codigohttp: i.codigoHttp,
-    p_errortexto: i.errorTexto,
-    p_idconsulta: i.idConsulta,
-    p_urlperfil: i.urlPerfil,
-    p_usuario: user,
-  };
-}
-
-/** Parameters of SP_LoteEnriquecimientoResultadoRegistrar. */
-export function toResultadoRpc(r: ResultadoPayload, user: string): Record<string, unknown> {
-  return {
-    p_idloteenriquecimientoregistro: r.idRegistro,
-    p_codigoproveedor: r.proveedor,
-    p_codigoresultado: r.resultado,
-    p_codigometodo: r.metodo,
-    p_confianza: r.confianza,
-    p_creditousado: r.credito,
-    p_idconsulta: r.idConsulta,
-    p_urlperfil: r.urlPerfil,
-    p_esrevisadomanual: r.esRevisadoManual,
-    p_usuario: user,
-  };
 }

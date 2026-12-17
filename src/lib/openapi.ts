@@ -21,7 +21,7 @@ let specPromise: Promise<Schema> | null = null;
 
 function fetchSpec(): Promise<Schema> {
   if (!specPromise) {
-    specPromise = fetch('/api/openapi.json')
+    specPromise = fetch('/api-theirstack/openapi.json')
       .then((r) => {
         if (!r.ok) throw new Error(`El servicio respondió ${r.status} al pedir el esquema.`);
         return r.json();

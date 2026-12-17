@@ -5,16 +5,17 @@ import { runBatch } from './engine';
 import { BATCH_ADAPTERS } from './providers';
 import { createSimulatedTransport } from './simulate';
 import { exportRows } from './report';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { RunStep } from '../../components/batch/RunStep';
 import type { RunView } from './useBatchRun';
 import { defaultConfig } from './config';
-import { sanitizeResultado, toResultadoRpc } from './wire';
+import { sanitizeResultado } from './wire';
 import { guardarPerfil } from '../../api/batch';
 import { getHistory } from '../../api/history';
 import { singleSummary } from './profileOnePass';
 import { Rail } from '../../components/Rail';
 import { PROVIDERS } from '../../providers/registry';
+import { LocalStore, MemoryBackend, resetStore } from '../storage';
 import { newDraft } from './newDraft';
 
 it('starts in simulation and enables only new providers with configured keys', () => {
@@ -134,19 +135,19 @@ it('simulates both configured providers in a batch and exports their outcomes wi
   }
 });
 
+beforeEach(() => resetStore(new LocalStore(async () => new MemoryBackend())));
+
 it.each(['peopledatalabs', 'lusha'] as const)(
-  'reads a saved professional card from mocked storage, not from %s again',
+  'reads a saved professional card from this browser, not from %s again',
   async (id) => {
     const profile =
       id === 'peopledatalabs'
         ? { full_name: 'Persona Ejemplo', job_title: 'Analista' }
         : { firstName: 'Persona', lastName: 'Ejemplo', jobTitle: { title: 'Analista' } };
     const tipo = `${id}.persona` as const;
-    const responses = [
-      { ok: true, idConsulta: 79 },
-      { ok: true, item: { idConsulta: 79, tipo, proveedor: id, respuesta: profile } },
-    ];
-    const http = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(responses.shift()));
+    const http = vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      throw new Error('network forbidden');
+    });
     try {
       const savedId = await guardarPerfil({
         tipo,
@@ -156,11 +157,11 @@ it.each(['peopledatalabs', 'lusha'] as const)(
         duracionMs: 10,
         fechaEjecucion: '2026-01-01T00:00:00Z',
       });
-      expect(savedId).toBe(79);
+      expect(savedId).toBe(1);
       const detail = await getHistory(savedId!);
       expect(detail.status).toBe('ok');
       if (detail.status === 'ok') expect(singleSummary(id, detail.item.respuesta).currentJob).toBe('Analista');
-      expect(http.mock.calls.map(([url]) => url)).toEqual(['/__guardar', '/__historial/79']);
+      expect(http).not.toHaveBeenCalled();
     } finally {
       http.mockRestore();
     }
@@ -179,6 +180,5 @@ it.each(['peopledatalabs', 'lusha'])('retains the profile lookup ID in the saved
     urlPerfil: null,
     esRevisadoManual: false,
   });
-  expect(clean).not.toBeNull();
-  expect(toResultadoRpc(clean!, 'test')).toMatchObject({ p_codigoproveedor: proveedor, p_idconsulta: 79 });
+  expect(clean).toMatchObject({ proveedor, idConsulta: 79 });
 });

@@ -45,7 +45,7 @@ export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose
   return (
     <Sheet
       title="Fuente de los datos"
-      subtitle={`${source.provider ? `${source.provider} · ` : ''}${method} ${source.endpoint}${source.simulated ? ` · ${simulationMarker(source.synthetic).toLowerCase()}, no se envió al servicio` : ''}${source.historical ? ' · histórico, guardado en la base de pruebas' : ''}`}
+      subtitle={`${source.provider ? `${source.provider} · ` : ''}${method} ${source.endpoint}${source.simulated ? ` · ${simulationMarker(source.synthetic).toLowerCase()}, no se envió al servicio` : ''}${source.historical ? ' · histórico, guardado en este navegador' : ''}`}
       tabs={tabs}
       activeTab={tab}
       onTab={setTab}
@@ -91,7 +91,7 @@ export function SourceSheet({ source, onClose }: { source: SourceRecord; onClose
             <dt>Consulta original</dt>
             <dd>
               Guardada el {formatSavedAt(source.historical.fechaEjecucion)}
-              <span className="cell-sub">Consulta N.º {source.historical.idConsulta} de la base de pruebas</span>
+              <span className="cell-sub">Consulta N.º {source.historical.idConsulta} guardada en este navegador</span>
             </dd>
           </div>
         )}

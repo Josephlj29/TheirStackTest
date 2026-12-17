@@ -71,32 +71,27 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-/** The saved lotes, read when the "Lotes" area is open. */
-function useLotes(storageOk: boolean | null, active: boolean) {
+/** The saved lotes of this browser, read when the "Lotes" area is open. */
+function useLotes(active: boolean) {
   const [list, setList] = useState<LoteListView>({ state: 'loading' });
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    if (storageOk === false) {
-      setList({ state: 'unavailable' });
-      return;
-    }
-    if (storageOk === null || !active) return;
+    if (!active) return;
     let live = true;
     void listarLotes().then((res) => {
       if (!live) return;
-      setList(res.status === 'ok' ? { state: 'ready', items: res.items } : res.status === 'not_configured' ? { state: 'unavailable' } : { state: 'error' });
+      setList(res.status === 'ok' ? { state: 'ready', items: res.items } : { state: 'error' });
     });
     return () => {
       live = false;
     };
-  }, [storageOk, active, tick]);
+  }, [active, tick]);
   return { list, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
 
 export function BatchWorkspace({ active, railSlot, status, onOpenSettings }: Props) {
-  const storageOk = status.storageConfigured;
   const keys = status.providers;
-  const { list, reload } = useLotes(storageOk, active);
+  const { list, reload } = useLotes(active);
   const run = useBatchRun(reload);
   const { view } = run;
 
@@ -131,7 +126,7 @@ export function BatchWorkspace({ active, railSlot, status, onOpenSettings }: Pro
     const leads = selectPilot(sample.leads, cfg.pilot);
     const snapshot: BatchConfig = JSON.parse(JSON.stringify(cfg)) as BatchConfig;
     snapshot.name = cfg.name.trim();
-    void run.start({ name: snapshot.name, cfg: snapshot, leads, storageOk });
+    void run.start({ name: snapshot.name, cfg: snapshot, leads });
     setStep('ejecucion');
   };
 
@@ -243,10 +238,10 @@ export function BatchWorkspace({ active, railSlot, status, onOpenSettings }: Pro
                 <b>Costo:</b> las tarifas dependen del proveedor y del plan. Antes de iniciar el modo real, revisa los proveedores seleccionados y sus topes.
               </li>
               <li>
-                <b>Privacidad:</b> en modo real se envían los identificadores necesarios a los proveedores seleccionados. No se guardan los celulares ni los correos de entrada en la base de pruebas ni en la exportación.
+                <b>Privacidad:</b> en modo real se envían los identificadores necesarios a los proveedores seleccionados. No se guardan los celulares ni los correos de entrada en este navegador ni en las exportaciones.
               </li>
               <li>
-                <b>Simulación:</b> usa resultados inventados, sin llamadas a proveedores ni créditos. No prueba que se guarden fichas reales en Supabase.
+                <b>Simulación:</b> usa resultados inventados, sin llamadas a proveedores ni créditos. Sus resultados solo se guardan si lo eliges.
               </li>
               <li>
                 <b>TheirStack:</b> no ofrece datos de personas, por eso no participa en el lote.
@@ -289,7 +284,7 @@ export function BatchWorkspace({ active, railSlot, status, onOpenSettings }: Pro
                   onNext={() => setStep('config')}
                 />
               )}
-              {step === 'config' && sample && <ConfigStep cfg={cfg} onCfg={setCfg} leads={sample.leads} keys={keys} storageOk={storageOk} onOpenSettings={onOpenSettings} onRun={requestRun} onBack={() => setStep('muestra')} />}
+              {step === 'config' && sample && <ConfigStep cfg={cfg} onCfg={setCfg} leads={sample.leads} keys={keys} onOpenSettings={onOpenSettings} onRun={requestRun} onBack={() => setStep('muestra')} />}
               {step === 'ejecucion' && view && <RunStep view={view} onPause={run.pause} onResume={run.resume} onCancel={run.cancel} onResults={() => setStep('resultados')} />}
               {step === 'resultados' && view && (
                 <ResultsStep

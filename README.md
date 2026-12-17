@@ -2,7 +2,7 @@
 
 Submódulo de prueba de Integra, el sistema interno de BSG Institute, para evaluar proveedores de datos del mercado laboral. Es **multiproveedor**: desde el riel se elige el proveedor y cada uno se prueba por separado.
 
-- **TheirStack**: ofertas (`POST /v1/jobs/search`) y empresas (`POST /v1/companies/search`), con filtros, presets, gráficos y guardado en la base de pruebas.
+- **TheirStack**: ofertas (`POST /v1/jobs/search`) y empresas (`POST /v1/companies/search`), con filtros, presets, gráficos y guardado en este navegador (con exportación e importación).
 - **EnrichLayer**: enriquecimiento de empresas, personas, ofertas e instituciones educativas (29 operaciones `GET`, leídas de su OpenAPI).
 - **Crustdata**: datos B2B de empresas, personas, ofertas de empleo, publicaciones y la web (17 operaciones síncronas, casi todas `POST` con cuerpo JSON y casos de ejemplo listos).
 - **Individual**: una persona buscada en varios proveedores a la vez (EnrichLayer, Crustdata, People Data Labs y Lusha) y comparada, con simulación y costo estimado antes de cada búsqueda real (ver `PROVEEDORES-LOTES.md`).
@@ -28,15 +28,15 @@ No rastrea sitios web directamente; consulta la API de cada proveedor.
 
    La app queda en `http://localhost:5180`.
 
-Las claves **del servidor nunca llegan al navegador** (las que cada persona ingresa en «Configuración» se quedan en su navegador y solo viajan al servidor local; ver «Claves propias»): el servidor de Vite actúa como proxy de `/api/*` hacia `https://api.theirstack.com`, de `/api-enrichlayer/*` hacia `https://enrichlayer.com` y de `/api-crustdata/*` hacia `https://api.crustdata.com`, y agrega el encabezado `Authorization` de cada uno (en Crustdata, además, `x-api-version`). Por eso la app funciona solo con `npm run dev` (o un proxy equivalente si se despliega).
+Las claves **del servidor nunca llegan al navegador** (las que cada persona ingresa en «Configuración» se quedan en su navegador y solo viajan al servidor local; ver «Claves propias»): el servidor de Vite reenvía `/api-theirstack/*` hacia `https://api.theirstack.com`, de `/api-enrichlayer/*` hacia `https://enrichlayer.com` y de `/api-crustdata/*` hacia `https://api.crustdata.com`, y agrega el encabezado `Authorization` de cada uno (en Crustdata, además, `x-api-version`). Ese reenvío vive en `server/` y lo usan tanto `npm run dev` como las funciones de Vercel (ver «Publicar en Vercel»).
 
 ## Datos simulados y reales
 
 Por ahora el módulo se prueba **con datos simulados**: al ejecutar una operación no se llama al proveedor ni se gastan créditos, y la respuesta es la que la **documentación del propio proveedor** muestra para esa situación. Así quien prueba aprende qué datos devolvería cada operación sin necesitar claves.
 
-- **Tres modos por proveedor**: en el riel, debajo del selector de proveedor, el control «Datos: Ejemplos | Sintéticos | Reales». **Ejemplos** son las respuestas documentadas por el proveedor (con su selector de escenario); **Sintéticos** son registros inventados que siguen tus filtros (ver abajo); **Reales** consultan el servicio y gastan créditos. Cada proveedor guarda su elección en el navegador (`integra-scraping-test:datos:<proveedor>`; el valor `simulated` de la versión anterior se lee como Ejemplos) y **todos arrancan en Ejemplos**. «Reales» solo se puede elegir cuando hay una clave del proveedor (la del servidor, según `/__key-status`, o la propia de «Configuración»); si no, el botón queda deshabilitado con la nota ««Reales» estará disponible cuando agregues tu clave de <proveedor>» y el enlace «Agrega tu clave en Configuración.». Con la clave configurada, «Reales» consulta el servicio, mide el costo, lee el saldo y guarda en la base de pruebas (TheirStack, y los perfiles de EnrichLayer y Crustdata).
+- **Tres modos por proveedor**: en el riel, debajo del selector de proveedor, el control «Datos: Ejemplos | Sintéticos | Reales». **Ejemplos** son las respuestas documentadas por el proveedor (con su selector de escenario); **Sintéticos** son registros inventados que siguen tus filtros (ver abajo); **Reales** consultan el servicio y gastan créditos. Cada proveedor guarda su elección en el navegador (`integra-scraping-test:datos:<proveedor>`; el valor `simulated` de la versión anterior se lee como Ejemplos) y **todos arrancan en Ejemplos**. «Reales» solo se puede elegir cuando hay una clave del proveedor (la del servidor, según `/__key-status`, o la propia de «Configuración»); si no, el botón queda deshabilitado con la nota ««Reales» estará disponible cuando agregues tu clave de <proveedor>» y el enlace «Agrega tu clave en Configuración.». Con la clave configurada, «Reales» consulta el servicio, mide el costo, lee el saldo y guarda en este navegador (TheirStack, y los perfiles de EnrichLayer y Crustdata).
 - **Escenario de respuesta**: junto al botón de ejecutar hay un selector con las situaciones que documenta el proveedor para esa operación: primero los éxitos, luego «Sin resultados» y después los errores por código. Por defecto queda el primer éxito. Debajo se indica la fuente del escenario.
-- **Qué cambia mientras simulas**: el botón de ejecutar siempre está habilitado; el medidor dice «Simulado: no consume créditos» y lo que costaría una consulta real; el saldo, el total de créditos de la sesión y el guardado en la base de pruebas no se tocan; no sale ninguna llamada a los datos del proveedor (solo se lee su OpenAPI para armar los escenarios). El resultado pasa por las mismas vistas de siempre (tabla, gráficos, clasificación, JSON crudo, errores con «Ver detalle técnico») con la marca «Respuesta simulada», y la nota «Fuente» dice de dónde sale: «<fuente> · escenario «<nombre>»». «Ver solicitud» sigue mostrando la solicitud que se enviaría en modo real, marcada como no enviada.
+- **Qué cambia mientras simulas**: el botón de ejecutar siempre está habilitado; el medidor dice «Simulado: no consume créditos» y lo que costaría una consulta real; el saldo, el total de créditos de la sesión y los resultados guardados no se tocan; no sale ninguna llamada a los datos del proveedor (solo se lee su OpenAPI para armar los escenarios). El resultado pasa por las mismas vistas de siempre (tabla, gráficos, clasificación, JSON crudo, errores con «Ver detalle técnico») con la marca «Respuesta simulada», y la nota «Fuente» dice de dónde sale: «<fuente> · escenario «<nombre>»». «Ver solicitud» sigue mostrando la solicitud que se enviaría en modo real, marcada como no enviada.
 - **Los filtros no cambian un ejemplo de la documentación**: sirven para validar la solicitud que se armaría, pero el resultado muestra la forma y el tipo de datos del escenario. Para ver datos que sí siguen los filtros, usa **Sintéticos**. Los resultados llevan la marca «Ejemplo de la documentación» o «Datos sintéticos».
 
 ### Datos sintéticos
@@ -73,7 +73,7 @@ Hay dos tipos de espacio de trabajo (`workspace`):
 
 | Tipo | Archivo | Qué hace |
 |------|---------|----------|
-| `theirstack` | `src/workspaces/TheirStackWorkspace.tsx` | La interfaz hecha a mano de TheirStack: presets, filtros, parámetros, campos, gráficos, tabla, JSON, ficha, fuente, costo y guardado en la base de pruebas |
+| `theirstack` | `src/workspaces/TheirStackWorkspace.tsx` | La interfaz hecha a mano de TheirStack: presets, filtros, parámetros, campos, gráficos, tabla, JSON, ficha, fuente, costo y guardado en este navegador |
 | `catalog` | `src/workspaces/CatalogWorkspace.tsx` | Interfaz genérica guiada por el OpenAPI del proveedor: cada operación es un formulario, con costo estimado, costo real, resultado clasificado y JSON crudo |
 
 El espacio de trabajo activo llena el riel con su propia navegación (por portal), y cada espacio conserva su estado mientras cambias de proveedor.
@@ -82,7 +82,7 @@ El espacio de trabajo activo llena el riel con su propia navegación (por portal
 
 1. Crear `src/providers/<nombre>.ts` con su `ProviderDefinition` (tomar `enrichlayer.ts` como ejemplo si es de catálogo; el OpenAPI debe ser público o accesible por el proxy).
 2. Agregar su id a `ProviderId` en `src/providers/types.ts` y su definición a la lista de `src/providers/registry.ts`.
-3. En `vite.config.ts`: leer su clave (`loadEnv`), agregar su entrada de proxy `/api-<nombre>` **antes** de la entrada `/api` (Vite compara prefijos en orden y `/api` también coincidiría) y sumarlo al objeto `providers` de `/__key-status`.
+3. En `vite.config.ts`: leer su clave (`loadEnv`), agregar su host y sus rutas permitidas en `server/relay.ts` (más la regla de `vercel.json`) y sumarlo al estado de claves de `server/keyStatus.ts`.
 4. Agregar la variable de la clave en `.env.example`.
 
 Un proveedor de catálogo no necesita código de interfaz propio: las operaciones, parámetros, enumeraciones y costos salen del OpenAPI (`src/lib/openapiCatalog.ts`). Se soportan parámetros `GET` por query y cuerpos JSON de `POST`:
@@ -164,56 +164,56 @@ Crustdata no tiene búsqueda por celular ni por nombre con empresa. El costo rea
 
 ### Simulación
 
-La **Simulación** no llama a ningún proveedor ni gasta créditos: el mismo motor corre con un transporte simulado (`lib/batch/simulate.ts`) que responde con la forma de cada proveedor y resultados deterministas de un generador de números con semilla, con tasas de acierto verosímiles por método (EnrichLayer: celular 25 %, email 35 %, nombre y empresa 45 %, nombre y país 30 %; Crustdata: email 40 %, nombre y país 30 %), celulares o emails que apuntan a otra persona y homónimos. Los perfiles son inventados con el generador sintético (`lib/mock/synthetic.ts`) a partir del OpenAPI del proveedor, con datos faltantes al azar para que la completitud no sea siempre 100 %. Solo se lee el OpenAPI de cada proveedor; no sale ninguna llamada a sus datos. Una simulación **no se guarda** salvo que marques «Guardar esta simulación» (se guarda con `p_essimulacion = true`, sin perfiles).
+La **Simulación** no llama a ningún proveedor ni gasta créditos: el mismo motor corre con un transporte simulado (`lib/batch/simulate.ts`) que responde con la forma de cada proveedor y resultados deterministas de un generador de números con semilla, con tasas de acierto verosímiles por método (EnrichLayer: celular 25 %, email 35 %, nombre y empresa 45 %, nombre y país 30 %; Crustdata: email 40 %, nombre y país 30 %), celulares o emails que apuntan a otra persona y homónimos. Los perfiles son inventados con el generador sintético (`lib/mock/synthetic.ts`) a partir del OpenAPI del proveedor, con datos faltantes al azar para que la completitud no sea siempre 100 %. Solo se lee el OpenAPI de cada proveedor; no sale ninguna llamada a sus datos. Una simulación **no se guarda** salvo que marques «Guardar esta simulación» (se guarda en este navegador marcada como simulación, sin perfiles).
 
 ### Privacidad
 
-- Los celulares, emails y enlaces de LinkedIn de los leads **viven solo en la memoria de la pestaña**: nunca en `localStorage`, nunca en `/__lote`, nunca en la exportación. Un intento por enlace de LinkedIn se guarda con el código de método `perfil` y sin el enlace.
-- A la base de pruebas solo llegan la llave de Integra (`IdOportunidad`, `IdAlumno`), el país, el segmento, banderas que dicen si el lead tenía celular, email, nombre y empresa, la configuración del lote y, de cada intento, el método, el resultado, la confianza, los créditos, la duración, el código HTTP, un texto de error **con emails y números enmascarados** y el enlace del perfil encontrado. Esto lo garantizan `lib/batch/wire.ts` en el navegador y, otra vez, `vite.config.ts`, que reconstruye cada carga con una lista de campos permitidos y rechaza (400) todo lo que parezca un email o un teléfono.
-- Los perfiles encontrados se guardan por la vía de siempre (`/__guardar`, tipos `enrichlayer.persona` y `crustdata.persona`, con los datos de contacto reemplazados por `[omitido]`) y su `idConsulta` se asocia al intento y al resultado. De Crustdata, que devuelve varios perfiles en una sola respuesta, se guarda la respuesta de cada persona por separado.
+- Los celulares, emails y enlaces de LinkedIn de los leads **viven solo en la memoria de la pestaña**: nunca en `localStorage`, nunca en los datos guardados, nunca en las exportaciones. Un intento por enlace de LinkedIn se guarda con el código de método `perfil` y sin el enlace.
+- En este navegador solo se guardan la llave de Integra (`IdOportunidad`, `IdAlumno`), el país, el segmento, banderas que dicen si el lead tenía celular, email, nombre y empresa, la configuración del lote y, de cada intento, el método, el resultado, la confianza, los créditos, la duración, el código HTTP, un texto de error **con emails y números enmascarados** y el enlace del perfil encontrado. Lo garantizan `lib/batch/wire.ts` (arma las cargas sin datos de contacto) y, otra vez, `lib/storage/lotes.ts`, que reconstruye cada carga con una lista de campos permitidos y rechaza todo lo que parezca un email o un teléfono. Al importar un archivo se vuelve a aplicar la misma limpieza.
+- Los perfiles encontrados se guardan como consultas (tipos `enrichlayer.persona` y `crustdata.persona`, con los datos de contacto reemplazados por `[omitido]`) y su `idConsulta` se asocia al intento y al resultado. De Crustdata, que devuelve varios perfiles en una sola respuesta, se guarda la respuesta de cada persona por separado.
 - La exportación CSV (UTF-8 con BOM, CRLF) trae una fila por lead y proveedor: `IdOportunidad`, `País`, `Segmento`, `Proveedor`, `Resultado`, `Método`, `Confianza`, `Créditos`, `UrlPerfil`, `Titular`, `CargoActual`, `EmpresaActual`, `Ubicación`, `EducaciónPrincipal`, `NExperiencias`, `NHabilidades`. **Sin celular ni email**; las celdas que empiezan con `=`, `+`, `-` o `@` llevan un apóstrofe para que Excel no las ejecute como fórmula.
 
-### Rutas del servidor y contrato con la base
+### Guardado de los lotes en el navegador
 
-Las rutas viven en `vite.config.ts` (la clave secreta nunca llega al navegador; sin base de pruebas responden 503 `not_configured` y el lote corre solo en memoria, con el aviso «Este lote no se guardará: la base de pruebas no está habilitada»). Todos los parámetros de PostgREST van en minúsculas.
+Los lotes se guardan en este navegador (`src/lib/storage/lotes.ts`; no hay rutas de servidor ni base de datos). Cada lote es un documento con su cabecera, sus registros, los resultados finales y los intentos, y `src/api/batch.ts` mantiene las funciones de siempre (`registrarLote`, `registrarIntento`, `registrarResultado`, `actualizarEstado`, `listarLotes`, `obtenerLote`).
 
-| Ruta | Función de `scr` |
-|------|------------------|
-| `POST /__lote` | `SP_LoteEnriquecimientoRegistrar(p_nombre, p_essimulacion, p_configuracionjson, p_registrosjson, p_usuario)`: devuelve el lote y el `IdLoteEnriquecimientoRegistro` de cada `IdOportunidad` |
-| `POST /__lote/intento` | `SP_LoteEnriquecimientoIntentoRegistrar` (un intento por solicitud; métodos `celular`, `email`, `nombre_empresa`, `nombre_pais`, `perfil`; resultados `encontrado`, `requiere_revision`, `no_encontrado`, `error`, `omitido`) |
-| `POST /__lote/resultado` | `SP_LoteEnriquecimientoResultadoRegistrar` (resultado final por registro y proveedor; se vuelve a enviar al aceptar o descartar una revisión) |
-| `POST /__lote/estado` | `SP_LoteEnriquecimientoEstadoActualizar` (`borrador`, `en_ejecucion`, `pausado`, `completado`, `cancelado`) |
-| `GET /__lote` | `SP_LoteEnriquecimientoListar`, ordenado de más reciente a más antiguo, últimos 180 días |
-| `GET /__lote/:id` | `SP_LoteEnriquecimientoObtener` + `…RegistroListar` + `…ResultadoListar` + `…IntentoListar` |
+- **Registrar**: valida el nombre (hasta 80 caracteres, sin emails), los registros (hasta 5000, sin datos de contacto) y la configuración; el lote nace en `borrador` y el número que se muestra («lote N.º») crece de uno en uno en este navegador.
+- **Intentos y resultados**: un intento por solicitud (métodos `celular`, `email`, `nombre_empresa`, `nombre_pais`, `perfil`; resultados `encontrado`, `requiere_revision`, `no_encontrado`, `error`, `omitido`). El resultado final es uno por registro y proveedor: al aceptar o descartar una revisión reemplaza al anterior.
+- **Estado**: `borrador`, `en_ejecucion`, `pausado`, `completado`, `cancelado`; cada cambio se guarda de inmediato. Los intentos y resultados se agrupan y se escriben como mucho cada 300 ms para no reescribir el lote entero por cada intento.
+- **Lista y detalle**: de más reciente a más antiguo, últimos 180 días.
 
-Cada intento y cada resultado se escriben a medida que ocurren, de a uno y en orden, con 2 reintentos; si una escritura no se logra se cuenta y se avisa («N registros no se pudieron guardar»), pero la ejecución no se detiene. **Abrir un lote guardado** (desde el riel) muestra sus resultados guardados, sus intentos y, con «Ver perfil», el perfil leído por su `idConsulta`; no trae celulares, emails ni nombres, y su cola de revisión no se puede resolver porque los candidatos no se guardan. **Para continuar un lote que no terminó** hay que volver a subir el mismo archivo en un lote nuevo: los leads se reconocen por su `IdOportunidad`.
+Cada intento y cada resultado se registran a medida que ocurren, de a uno y en orden, con 2 reintentos; si una escritura no se logra se cuenta y se avisa («Guardado parcial»), pero la ejecución no se detiene. **Abrir un lote guardado** (desde el riel) muestra sus resultados guardados, sus intentos y, con «Ver perfil», el perfil leído por su `idConsulta`; no trae celulares, emails ni nombres, y su cola de revisión no se puede resolver porque los candidatos no se guardan. Allí mismo, «Exportar CSV» baja la tabla y «Exportar JSON» baja el lote (con las consultas a las que apunta) en el formato que lee «Importar». **Para continuar un lote que no terminó** hay que volver a subir el mismo archivo en un lote nuevo: los leads se reconocen por su `IdOportunidad`.
 
 ### Pruebas
 
-`npm test` corre Vitest sobre la lógica pura (`src/lib/batch/*.test.ts`): lectura y normalización de la muestra, enmascarado, parecido y decisión, estimación de costo, el motor con un transporte y un reloj falsos (orden de la cascada, lotes de 25, `Retry-After`, reintentos, tope de créditos, créditos agotados, pausa y cancelación, conciliación con el saldo), los adaptadores de cada proveedor, el reporte y la exportación, el contrato con la base y la simulación. No usan la red.
+`npm test` corre Vitest sobre la lógica pura (`src/lib/batch/*.test.ts`): lectura y normalización de la muestra, enmascarado, parecido y decisión, estimación de costo, el motor con un transporte y un reloj falsos (orden de la cascada, lotes de 25, `Retry-After`, reintentos, tope de créditos, créditos agotados, pausa y cancelación, conciliación con el saldo), los adaptadores de cada proveedor, el reporte y la exportación, el guardado, la exportación y la importación del navegador (en memoria) y la simulación. No usan la red.
 
-## Base de pruebas (Supabase)
+## Resultados temporales de la pestaña
 
-Cada búsqueda real de TheirStack y cada enriquecimiento de perfil real de EnrichLayer y Crustdata (no las respuestas de ejemplo ni las sintéticas) se guarda sola en una base de pruebas, desde el servidor de Vite; la clave secreta nunca llega al navegador. Sin esta configuración la app funciona igual, solo que no guarda.
+Las búsquedas y los enriquecimientos reales, su historial y los lotes quedan **solo en la memoria de esta pestaña**. Al recargarla o cerrarla, desaparecen. La app no lee ni modifica los datos de versiones anteriores en IndexedDB. Solo las preferencias y las claves que eliges recordar quedan en `localStorage`.
 
-1. Ejecutar `db/supabase_scr_TheirStack_Create.sql` en el SQL Editor de Supabase (o con el MCP de Supabase).
-2. En Project Settings > Data API > Exposed schemas, agregar `scr`.
-3. Completar en `.env` las variables `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (también se acepta `SUPABASE_SERVICE_ROLE_KEY`), `SUPABASE_SCHEMA` y `REGISTRO_USUARIO`, y reiniciar `npm run dev`.
+**No hay base de datos ni Supabase**: las funciones de Vercel solo reenvían las solicitudes a los proveedores; no almacenan resultados. Los scripts de `db/` quedan como referencia histórica.
 
-Funciona en dos capas: `scr."SP_ConsultaRegistrar"` guarda la solicitud y la respuesta cruda en `T_Consulta` (JSON completo) y `scr."SP_ConsultaProcesar"` la normaliza en tablas de ofertas, empresas y sus relaciones. El servidor llama a ambas, en ese orden, por PostgREST (`POST /__guardar`). `SP_ConsultaProcesar(Id, Usuario)` puede reprocesar cualquier consulta ya guardada sin gastar créditos de TheirStack. El script se regenera con `db/generador`: `node generate.mjs functions.sql ../supabase_scr_TheirStack_Create.sql`.
+**Exportar e importar manualmente** (área **Configuración → Datos temporales de esta pestaña**):
 
-**Qué se guarda de EnrichLayer y Crustdata**: solo perfiles (tipos `enrichlayer.persona`, `enrichlayer.empresa`, `crustdata.persona`, `crustdata.empresa`; se declara en `persistence` de cada proveedor). `src/lib/redact.ts` reemplaza por `[omitido]` los emails y teléfonos personales de la respuesta y de la solicitud antes de enviarlos a `/__guardar`; el servidor lo repite como segunda barrera. A la solicitud guardada se le agrega la clave `_operacion` (ruta de la operación) para saber qué operación produjo cada perfil.
+- Muestra cuántas consultas y lotes hay y su tamaño aproximado.
+- **Exportar todo** baja un archivo `integra-scraping-test-AAAA-MM-DD.json` con `schema` (`integra-scraping-test`), `version` (1), la fecha de exportación, el nombre de quien probó, las consultas y los lotes.
+- **Importar** valida el archivo (formato y versión; uno inválido o de una versión más nueva muestra un error claro y no importa nada) y lo mezcla con lo que ya hay: cada registro tiene un `uid` único, así que importar dos veces el mismo archivo no duplica nada («Se importaron N consultas y M lotes; K ya existían.»). Lo nuevo recibe el siguiente número de este navegador y los lotes siguen apuntando a sus consultas. Se vuelve a quitar cualquier dato de contacto.
+- **Borrar todo** pide confirmación en la misma pantalla («¿Borrar N consultas y M lotes de este navegador? No se puede deshacer.»).
 
-**Historial**: en «Ejemplos» y «Reales» (no en «Sintéticos»), al abrir un modo o preset sin resultado en pantalla se carga el último resultado guardado de ese tipo, marcado «Histórico» y sin gastar créditos; el control «Historial» permite elegir otro y, en TheirStack, «Ver todos los presets». En EnrichLayer y Crustdata solo las seis operaciones que se guardan tienen historial. El servidor lo lee con `GET /__historial?tipo=&preset=&dias=&limite=` (lista, de más reciente a más antigua, hasta 20; `SP_ConsultaListar`) y `GET /__historial/:id` (detalle completo; `SP_ConsultaObtener`). Sin base de pruebas configurada responde 503 y el control lo explica.
+**Qué se guarda de EnrichLayer y Crustdata**: solo perfiles (tipos `enrichlayer.persona`, `enrichlayer.empresa`, `crustdata.persona`, `crustdata.empresa`; se declara en `persistence` de cada proveedor). `src/lib/redact.ts` reemplaza por `[omitido]` los emails y teléfonos personales de la respuesta y de la solicitud, y `src/lib/storage/consultas.ts` lo repite antes de guardar. De People Data Labs y Lusha solo se guarda la ficha profesional. A la solicitud guardada se le agrega la clave `_operacion` (ruta de la operación) para saber qué operación produjo cada perfil. Cada consulta guarda además el proveedor, el tipo, el preset, la duración, los créditos cuando se conocen y el nombre de quien probó.
+
+**Historial**: en «Ejemplos» y «Reales» (no en «Sintéticos»), al abrir un modo o preset sin resultado en pantalla se carga el último resultado guardado de ese tipo, marcado «Histórico» y sin gastar créditos; el control «Historial» permite elegir otro y, en TheirStack, «Ver todos los presets». En EnrichLayer y Crustdata solo las seis operaciones que se guardan tienen historial. Se lee del navegador: lista de más reciente a más antigua (hasta 20, o 60 en los proveedores de catálogo) y detalle completo.
 
 ## Estructura
 
 | Ruta | Contenido |
 |------|-----------|
-| `vite.config.ts` | Proxies hacia cada proveedor, `/__key-status` y endpoint `/__guardar` que guarda cada búsqueda de TheirStack y cada perfil enriquecido, `/__historial` que los lee de vuelta y `/__lote` (lotes de enriquecimiento) |
+| `vite.config.ts` | Configuración de Vite y el relevo hacia los proveedores y `/__key-status` (el mismo código de `server/`) |
+| `src/lib/storage/` | Almacén temporal en memoria para consultas y lotes; exportación e importación manual |
 | `src/workspaces/BatchWorkspace.tsx`, `src/components/batch/` | Área «Lotes»: pasos Muestra, Configuración, Ejecución y Resultados, riel de lotes guardados y lote guardado |
 | `src/lib/batch/` | Lógica pura de los lotes (muestra, normalización, parecido, estimación, motor, adaptadores por proveedor, simulación, reporte, contrato con la base) y sus pruebas `*.test.ts` |
-| `src/api/batch.ts` | Cliente de `/__lote` |
+| `src/api/batch.ts` | Funciones de los lotes guardados (sobre `src/lib/storage/lotes.ts`) |
 | `src/workspaces/IndividualWorkspace.tsx`, `src/components/individual/`, `src/lib/individual/` | Área «Individual»: registro de consultas, pantalla «Persona», planificador de ejecuciones (una por proveedor o por método), captura de solicitudes y comparación de resultados |
 | `src/providers/` | Definición de cada proveedor y su registro |
 | `src/workspaces/` | Espacio de trabajo de TheirStack y espacio genérico de catálogo |
@@ -222,10 +222,10 @@ Funciona en dos capas: `scr."SP_ConsultaRegistrar"` guarda la solicitud y la res
 | `public/specs/` y `scripts/` | Catálogo local de Crustdata y el script que lo regenera (`npm run spec:crustdata`) |
 | `src/lib/catalogRequest.ts` | Valida el formulario de una operación y arma la solicitud exacta |
 | `src/components/GenericResult.tsx` | Clasificación genérica de cualquier respuesta JSON |
-| `src/components/SaveStatus.tsx` | Estado del guardado en la base de pruebas (guardando, guardado, error) |
+| `src/components/SaveStatus.tsx` | Estado del guardado en este navegador (guardando, guardado, error) |
 | `src/components/HistoryBar.tsx`, `src/lib/useHistory.ts`, `src/api/history.ts` | Control «Historial» y lectura de las consultas guardadas |
 | `src/lib/redact.ts` | Quita emails y teléfonos personales antes de guardar |
-| `db/` | Script SQL del esquema `scr` y su generador (`db/generador`) |
+| `db/` | Scripts SQL del esquema `scr` de Supabase y su generador, solo como referencia histórica: ya no se usan |
 | `src/api/theirstack.ts` | Cliente HTTP de TheirStack, tipos de respuesta, estado de las claves y mensajes de error |
 | `src/lib/options.ts` | Valores predefinidos de cada combo |
 | `src/lib/filters.ts` | Presets y traducción de filtros al cuerpo de la API |
@@ -245,9 +245,23 @@ Funciona en dos capas: `scr."SP_ConsultaRegistrar"` guarda la solicitud y la res
 
 ## Claves propias en «Configuración»
 
-Cada persona puede ingresar sus propias claves de acceso (API key) en el área **Configuración** del riel, sin tocar el archivo `.env`. Las claves quedan **solo en ese navegador**: en el almacenamiento local si marcas «Recordar en este navegador», o solo en la pestaña (se borran al cerrarla) si no. Viajan al servidor local en el encabezado `x-integra-clave` de cada consulta; el servidor lo usa para llamar al proveedor y lo descarta. No se guardan en la base de datos, en el historial, en la configuración de los lotes ni en las exportaciones, y no aparecen en «Ver solicitud y JSON».
+Cada persona puede ingresar sus propias claves de acceso (API key) en el área **Configuración** del riel, sin tocar el archivo `.env`. Las claves quedan **solo en ese navegador**: en el almacenamiento local si marcas «Recordar en este navegador», o solo en la pestaña (se borran al cerrarla) si no. Viajan al servidor local en el encabezado `x-integra-clave` de cada consulta; el servidor lo usa para llamar al proveedor y lo descarta. No se guardan en las consultas ni lotes guardados, en el historial, en la configuración de los lotes ni en las exportaciones, y no aparecen en «Ver solicitud y JSON».
 
 - **Prioridad**: si el navegador tiene una clave válida para el proveedor, se usa esa; si no, la del servidor (`.env`). Un proveedor está disponible (modo «Reales», lotes reales) si tiene alguna de las dos. Al agregar o quitar una clave, el riel, las pantallas y los lotes abiertos se actualizan al instante.
 - **Probar**: lee un endpoint que, según la documentación del proveedor, no gasta créditos: saldo en TheirStack, EnrichLayer y Crustdata; `GET /v5/autocomplete` en People Data Labs (ruta local `/__people/peopledatalabs/v5/autocomplete`, con consulta fija); `GET /v3/account/usage` en Lusha. El resultado se guarda junto a la clave.
-- **Nombre para el registro** (opcional): se envía en `x-integra-usuario` a `/__guardar` y `/__lote*` y reemplaza a `REGISTRO_USUARIO` en esas llamadas (letras, números, `.`, `_`, `@` y `-`, hasta 50).
+- **Nombre para el registro** (opcional): se guarda con cada consulta y lote de este navegador y aparece en las exportaciones (letras, números, `.`, `_`, `@` y `-`, hasta 50). No viaja al servidor.
 - `/__key-status` sigue informando solo lo que tiene el servidor; las claves del navegador nunca se le envían. Código: `src/lib/keys/`.
+
+## Publicar en Vercel
+
+La app se puede publicar en Vercel (plan Hobby) para pruebas personales.
+
+- **Proyecto**: importa el repositorio desde GitHub, rama `main`. Preset **Vite**, comando de build `npm run build`, carpeta de salida `dist`.
+- **Variables de entorno**: ninguna. En Vercel no hay claves del servidor; cada persona ingresa las suyas en **Configuración** y quedan solo en su navegador (esto evita que alguien con el enlace gaste créditos ajenos).
+- **Qué hace cada función** (carpeta `api/`, con las reglas de `vercel.json`):
+  - `api/relay.ts`: reenvía `/api-theirstack/*`, `/api-enrichlayer/*` y `/api-crustdata/*` a cada proveedor, con la clave del navegador y solo hacia rutas permitidas (máx. 120 s).
+  - `api/people.ts`: lo mismo para `/__people/*` (People Data Labs y Lusha), con sus rutas y campos fijos (máx. 90 s).
+  - `api/key-status.ts`: responde `/__key-status` indicando que el servidor no tiene claves.
+- **Límite de duración**: en Hobby cada función puede tardar hasta 300 s como máximo; aquí se usan 120 s y 90 s, y la consulta al proveedor se corta antes (100 s y 75 s).
+- **Datos**: no hay base de datos ni rutas de guardado en el servidor. Los resultados quedan en memoria hasta recargar o cerrar la pestaña. **Configuración** permite exportarlos o importarlos manualmente.
+- **Código compartido**: `server/` lo usan las funciones de Vercel y `npm run dev` (que además usa las claves de `.env` como respaldo), así que ambos se comportan igual.

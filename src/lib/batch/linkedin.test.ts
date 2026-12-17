@@ -3,7 +3,7 @@ import { defaultConfig } from './config';
 import { runBatch } from './engine';
 import { decide } from './match';
 import { isLinkedinPersonUrl, linkedinSlug, normalizeLinkedinUrl } from './normalize';
-import { resolveCall } from './onePassProxy';
+import { resolveCall } from '../../../server/people';
 import { BATCH_ADAPTERS, adapterOf } from './providers';
 import { BatchRecorder, type BatchApi } from './recorder';
 import { buildCsv, exportRows } from './report';

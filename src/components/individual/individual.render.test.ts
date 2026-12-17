@@ -20,7 +20,7 @@ const states = (own: ProviderCode[] = []): Record<ProviderCode, KeyState> => Obj
 describe('the capability registry', () => {
   it('lists Persona, Empresa and Ofertas de empleo, each with its own screen', () => {
     expect(CAPABILITIES.map((c) => c.label)).toEqual(['Persona', 'Empresa', 'Ofertas de empleo']);
-    const ctx = { keyStates: states(), theirstackKey: 'none' as KeyState, storageOk: false, onOpenSettings: noop, preselect: null };
+    const ctx = { keyStates: states(), theirstackKey: 'none' as KeyState, onOpenSettings: noop, preselect: null };
     const headings = { persona: 'Enriquecer una persona', empresa: 'Enriquecer una empresa', ofertas: 'Ofertas de empleo de una empresa' };
     for (const [id, heading] of Object.entries(headings)) {
       const html = renderToStaticMarkup(CAPABILITIES.find((c) => c.id === id)!.render(ctx) as never);
@@ -31,7 +31,7 @@ describe('the capability registry', () => {
 });
 
 describe('the person screen before a search', () => {
-  const html = renderToStaticMarkup(createElement(PersonaScreen, { keyStates: states(['lusha']), storageOk: true, onOpenSettings: noop, preselect: null }));
+  const html = renderToStaticMarkup(createElement(PersonaScreen, { keyStates: states(['lusha']), onOpenSettings: noop, preselect: null }));
 
   it('shows the heading, the nine labelled fields, the providers with their key state and the estimate', () => {
     expect(html).toContain('Enriquecer una persona');
@@ -53,7 +53,7 @@ describe('the person screen before a search', () => {
   });
 
   it('arrives with only the provider chosen in Explorar', () => {
-    const only = renderToStaticMarkup(createElement(PersonaScreen, { keyStates: states(), storageOk: false, onOpenSettings: noop, preselect: { provider: 'peopledatalabs', nonce: 1 } }));
+    const only = renderToStaticMarkup(createElement(PersonaScreen, { keyStates: states(), onOpenSettings: noop, preselect: { provider: 'peopledatalabs', nonce: 1 } }));
     const checked = [...only.matchAll(/<input [^>]*aria-describedby="ind-key-(\w+)"[^>]*>/g)].filter((m) => m[0].includes('checked=""')).map((m) => m[1]);
     expect(checked).toEqual(['peopledatalabs']);
   });
@@ -69,7 +69,7 @@ describe('the results of a simulated search', () => {
   }
 
   it('numbers the figure and the tables, stamps the simulation and gives every provider column a scope and a Fuente', async () => {
-    const html = renderToStaticMarkup(createElement(PersonResults, { view: await view('first_hit'), storageOk: false, onAccept: async () => {}, onDiscard: noop, onRetrySave: noop }));
+    const html = renderToStaticMarkup(createElement(PersonResults, { view: await view('first_hit'), onAccept: async () => {}, onDiscard: noop, onRetrySave: noop }));
     expect(html).toContain('Gráfico 1.');
     expect(html).toContain('Campos encontrados por proveedor');
     expect(html).toContain('Cuadro 2.');
@@ -84,7 +84,7 @@ describe('the results of a simulated search', () => {
   });
 
   it('adds the table of methods when each method was tried on its own', async () => {
-    const html = renderToStaticMarkup(createElement(PersonResults, { view: await view('each_method'), storageOk: false, onAccept: async () => {}, onDiscard: noop, onRetrySave: noop }));
+    const html = renderToStaticMarkup(createElement(PersonResults, { view: await view('each_method'), onAccept: async () => {}, onDiscard: noop, onRetrySave: noop }));
     expect(html).toContain('Cuadro 3.</span> Métodos por proveedor');
     expect(html).toMatch(/Cuadro (4|5)\.<\/span> Intentos/);
   });

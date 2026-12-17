@@ -34,6 +34,8 @@ interface Props {
   /** Extra block under the heading, for saved lotes. */
   note?: ReactNode;
   filename: string;
+  /** Saved lotes can also be exported as the JSON file that "Importar" in Configuración reads. */
+  onExportJson?: () => void;
 }
 
 const COMPLETENESS_LABEL: Record<CompletenessField, string> = {
@@ -51,7 +53,7 @@ function groupBuckets(groups: GroupRate[]): Bucket[] {
   return groups.map((g) => ({ key: g.key, label: `${g.label} (${g.total})`, count: pct(g.rate) }));
 }
 
-export function ResultsStep({ title, stamp, fuente, metas, outcomes, attempts, providerIds, leads, acceptFetches, onAccept, onDiscard, note, filename }: Props) {
+export function ResultsStep({ title, stamp, fuente, metas, outcomes, attempts, providerIds, leads, acceptFetches, onAccept, onDiscard, note, filename, onExportJson }: Props) {
   const [openLead, setOpenLead] = useState<number | null>(null);
   const report = useMemo(() => buildReport(metas, outcomes, providerIds), [metas, outcomes, providerIds]);
   const metaById = useMemo(() => new Map(metas.map((m) => [m.idOportunidad, m])), [metas]);
@@ -93,10 +95,18 @@ export function ResultsStep({ title, stamp, fuente, metas, outcomes, attempts, p
             {review.length > 0 ? ` · ${review.length} por revisar` : ''}
           </p>
         </div>
-        <button type="button" className="secondary" onClick={exportCsv} disabled={outcomes.length === 0}>
-          <Download />
-          Exportar CSV
-        </button>
+        <div className="batch-results-actions">
+          <button type="button" className="secondary" onClick={exportCsv} disabled={outcomes.length === 0}>
+            <Download />
+            Exportar CSV
+          </button>
+          {onExportJson && (
+            <button type="button" className="secondary" onClick={onExportJson}>
+              <Download />
+              Exportar JSON
+            </button>
+          )}
+        </div>
       </header>
       {note}
 

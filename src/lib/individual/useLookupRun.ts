@@ -27,8 +27,6 @@ export interface StartLookup<I, O, R> {
   input: I;
   options: O;
   mode: RunMode;
-  /** Whether the test database is enabled: results are saved only then. */
-  storageOk: boolean | null;
 }
 
 const BASE_SEED = 20260101;
@@ -61,7 +59,7 @@ export function useLookupRun<I, O, R>() {
   );
 
   const start = useCallback(
-    async ({ adapters, input, options, mode, storageOk }: StartLookup<I, O, R>) => {
+    async ({ adapters, input, options, mode }: StartLookup<I, O, R>) => {
       abort.current?.abort();
       const controller = new AbortController();
       abort.current = controller;
@@ -77,7 +75,7 @@ export function useLookupRun<I, O, R>() {
           if (abort.current !== controller) return;
           patch((v) => ({ ...v, runs: [...v.runs, run] }));
           // A simulated answer is never saved; only the types the test database knows have a draft.
-          if (!simulated && storageOk === true && run.status === 'found' && run.save) {
+          if (!simulated && run.status === 'found' && run.save) {
             drafts.current.set(run.providerId, { draft: run.save, ms: run.ms, at: Date.now() - (run.ms ?? 0) });
             void persist(run.providerId);
           }

@@ -19,13 +19,12 @@ import { DataModeSwitch, EstimateTable, ProviderPicker, minutesText, type Picker
 
 export interface PersonaProps {
   keyStates: Record<ProviderCode, KeyState>;
-  storageOk: boolean | null;
   onOpenSettings: () => void;
   /** Arrives from the provider selector of Explorar: only that provider is selected. */
   preselect: { provider: ProviderCode; nonce: number } | null;
 }
 
-export function PersonaScreen({ keyStates, storageOk, onOpenSettings, preselect }: PersonaProps) {
+export function PersonaScreen({ keyStates, onOpenSettings, preselect }: PersonaProps) {
   const [form, setForm] = useState<PersonForm>(EMPTY_PERSON_FORM);
   const [selection, setSelection] = useState<Selection>(() => defaultSelection(preselect?.provider ?? null));
   const [strategy, setStrategy] = useState<Strategy>('first_hit');
@@ -92,7 +91,7 @@ export function PersonaScreen({ keyStates, storageOk, onOpenSettings, preselect 
   const notes = plan.excluded.map((e) => (e.reason === 'sin_clave' ? `${PROVIDER_LABEL[e.providerId]}: no se incluye en Real porque falta su clave.` : `${PROVIDER_LABEL[e.providerId]}: no se incluye porque ninguno de sus métodos puede correr con estos datos.`));
 
   const begin = () => {
-    void run.start({ lead, plans: plan.runs, mode, strategy, storageOk });
+    void run.start({ lead, plans: plan.runs, mode, strategy });
   };
 
   const request = () => {
@@ -176,7 +175,7 @@ export function PersonaScreen({ keyStates, storageOk, onOpenSettings, preselect 
       <section className="filters batch-block" aria-label="Datos de la búsqueda">
         <div className="batch-section">
           <h2>Persona</h2>
-          <p className="filter-note">Escribe lo que sepas: cada dato habilita búsquedas distintas. Los datos no se guardan en el navegador ni en la base de pruebas.</p>
+          <p className="filter-note">Escribe lo que sepas: cada dato habilita búsquedas distintas. Lo que escribes aquí no se guarda.</p>
           <PersonFields form={form} lead={lead} errors={errors} disabled={running} onChange={setField} />
         </div>
 
@@ -276,7 +275,7 @@ export function PersonaScreen({ keyStates, storageOk, onOpenSettings, preselect 
       </div>
 
       {view ? (
-        <PersonResults ref={resultsRef} view={view} storageOk={storageOk} onAccept={(id, index) => run.accept(id, index, storageOk)} onDiscard={run.discard} onRetrySave={(id) => void run.retrySave(id)} />
+        <PersonResults ref={resultsRef} view={view} onAccept={(id, index) => run.accept(id, index)} onDiscard={run.discard} onRetrySave={(id) => void run.retrySave(id)} />
       ) : (
         <section className="state ind-empty" aria-labelledby="ind-empty-title">
           <h2 id="ind-empty-title">Aún no hay resultados</h2>

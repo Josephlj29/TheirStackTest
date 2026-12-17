@@ -156,7 +156,7 @@ export function SampleStep({ sample, sourceLabel, onSample, onNext }: Props) {
         <>
           <p className="notice">
             <Info />
-            Los celulares, emails y enlaces de LinkedIn de los leads solo viven en esta pestaña mientras trabajas: no se guardan en el navegador, no se envían a la base de pruebas y no salen en la exportación.
+            Los celulares, emails y enlaces de LinkedIn de los leads solo viven en esta pestaña mientras trabajas: no se guardan en este navegador y no salen en las exportaciones.
           </p>
 
           <dl className="facts batch-facts">

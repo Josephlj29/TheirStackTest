@@ -10,7 +10,6 @@ import { Clamp, creditsCell, DASH, msCell, RunReason, RunTag, SaveLines } from '
 
 interface Props {
   view: LookupView<CompanyFound>;
-  storageOk: boolean | null;
   onRetrySave: (providerId: LookupProviderId) => void;
   onOpenSettings: () => void;
 }
@@ -48,7 +47,7 @@ function cellOf(record: CompanyRecord | null, key: keyof CompanyRecord): ReactNo
 }
 
 /** Results of a company lookup: figure, comparison table and the list of requests, each with its Fuente. */
-export const EmpresaResults = forwardRef<HTMLHeadingElement, Props>(function EmpresaResults({ view, storageOk, onRetrySave, onOpenSettings }, headingRef) {
+export const EmpresaResults = forwardRef<HTMLHeadingElement, Props>(function EmpresaResults({ view, onRetrySave, onOpenSettings }, headingRef) {
   const simulated = view.mode === 'simulacion';
   const [sourceOf, setSourceOf] = useState<LookupProviderId[] | null>(null);
   const finished = view.status !== 'running';
@@ -148,7 +147,7 @@ export const EmpresaResults = forwardRef<HTMLHeadingElement, Props>(function Emp
         <div className="cuadro-foot">
           <Fuente text={`${fuente}. Los datos salen de la respuesta de cada proveedor, sin completarlos con otro`} />
         </div>
-        <SaveLines view={view} storageOk={storageOk} onRetrySave={onRetrySave} />
+        <SaveLines view={view} onRetrySave={onRetrySave} />
       </section>
 
       <section className="cuadro batch-cuadro" aria-labelledby="emp-cuadro-3">

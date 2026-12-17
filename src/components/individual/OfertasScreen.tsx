@@ -16,7 +16,6 @@ import { CostTable, DataModeSwitch, ProviderPicker, type PickerItem } from './sh
 export interface OfertasProps {
   /** Where the key of each provider comes from. */
   keyStates: Record<LookupProviderId, KeyState>;
-  storageOk: boolean | null;
   onOpenSettings: () => void;
 }
 
@@ -52,7 +51,7 @@ function SelectField({ id, label, value, disabled, options, onChange }: { id: st
   );
 }
 
-export function OfertasScreen({ keyStates, storageOk, onOpenSettings }: OfertasProps) {
+export function OfertasScreen({ keyStates, onOpenSettings }: OfertasProps) {
   const [form, setForm] = useState<CompanyForm>(EMPTY_COMPANY_FORM);
   const [selected, setSelected] = useState<Record<string, boolean>>(() => Object.fromEntries(JOBS_ADAPTERS.map((a) => [a.id, true])));
   const [options, setOptions] = useState<JobsOptions>(DEFAULT_JOBS_OPTIONS);
@@ -103,7 +102,7 @@ export function OfertasScreen({ keyStates, storageOk, onOpenSettings }: OfertasP
   }
 
   const begin = () => {
-    void run.start({ adapters: runList.map((p) => p.adapter), input, options, mode, storageOk });
+    void run.start({ adapters: runList.map((p) => p.adapter), input, options, mode });
   };
 
   const request = () => {
@@ -126,7 +125,7 @@ export function OfertasScreen({ keyStates, storageOk, onOpenSettings }: OfertasP
       { label: 'Solicitudes', value: `hasta ${rows.reduce((s, r) => s + r.estimate.requests, 0)}` },
       { label: 'Tope por proveedor', value: rows.map((r) => `${LOOKUP_PROVIDER_LABEL[r.id]} ${r.estimate.unknown ? 'se informa al terminar' : `${formatCredits(r.estimate.max)} cr.`}`).join(' · ') },
     ],
-    note: 'Es el máximo posible: casi siempre se gasta menos. Crustdata no publica el precio de esta consulta y informa lo que cobró al terminar. Los proveedores se consultan uno tras otro y puedes detener la búsqueda cuando quieras. Solo las ofertas de TheirStack se guardan en la base de pruebas.',
+    note: 'Es el máximo posible: casi siempre se gasta menos. Crustdata no publica el precio de esta consulta y informa lo que cobró al terminar. Los proveedores se consultan uno tras otro y puedes detener la búsqueda cuando quieras. Solo las ofertas de TheirStack se guardan en este navegador.',
     allowSkip: false,
     confirmLabel: 'Buscar y gastar créditos',
   });
@@ -171,7 +170,7 @@ export function OfertasScreen({ keyStates, storageOk, onOpenSettings }: OfertasP
       <section className="filters batch-block" aria-label="Datos de la búsqueda">
         <div className="batch-section">
           <h2>Empresa y período</h2>
-          <p className="filter-note">Escribe lo que sepas de la empresa: cada proveedor usa los datos que acepta. Los datos no se guardan en el navegador ni en la base de pruebas.</p>
+          <p className="filter-note">Escribe lo que sepas de la empresa: cada proveedor usa los datos que acepta. Lo que escribes aquí no se guarda.</p>
           <CompanyFields form={form} errors={errors} disabled={running} idPrefix="ofe" countryLabel="País de las ofertas (opcional)" hints={HINTS} onChange={(field, value) => setForm((f) => ({ ...f, [field]: value }))} />
           <div className="ind-fields ind-company-fields">
             <SelectField id="ofe-days" label="Publicadas en" value={options.days} disabled={running} options={JOB_DAYS.map((d) => ({ value: d, label: `Los últimos ${d} días` }))} onChange={(days) => setOptions((o) => ({ ...o, days }))} />
@@ -262,7 +261,7 @@ export function OfertasScreen({ keyStates, storageOk, onOpenSettings }: OfertasP
       </div>
 
       {view ? (
-        <OfertasResults ref={resultsRef} view={view} storageOk={storageOk} onRetrySave={(id) => void run.retrySave(id)} onOpenSettings={onOpenSettings} />
+        <OfertasResults ref={resultsRef} view={view} onRetrySave={(id) => void run.retrySave(id)} onOpenSettings={onOpenSettings} />
       ) : (
         <section className="state ind-empty" aria-labelledby="ofe-empty-title">
           <h2 id="ofe-empty-title">Aún no hay resultados</h2>

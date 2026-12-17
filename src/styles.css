@@ -3397,10 +3397,99 @@ table.compare tr.muted td {
   min-width: 0;
 }
 
-.key-storage {
-  margin: 16px 0 0;
-  font-size: 13px;
+.data-saved .batch-section {
+  max-width: 760px;
+}
+
+.data-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 8px 0 10px;
+}
+
+.data-counts dt {
+  font: 600 13px var(--font-cond);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--ink-2);
+}
+
+.data-counts dd {
+  margin: 2px 0 0;
+  font: 600 26px/1.1 var(--font-cond);
+  font-variant-numeric: tabular-nums;
+}
+
+.data-volatile {
+  margin-top: 12px;
+}
+
+.data-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.data-confirm {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--critical);
+  background: var(--critical-soft);
+}
+
+.data-confirm p {
+  margin: 0;
+  color: var(--ink);
+}
+
+.data-notice {
+  margin: 12px 0 0;
+}
+
+.secondary.data-erase:not(:disabled) {
+  color: var(--critical);
+  border-color: var(--critical);
+}
+
+.secondary.data-erase:not(:disabled):hover {
+  background: var(--critical-soft);
+}
+
+.critical-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--critical);
+  background: var(--critical);
+  color: var(--paper);
+  font: 600 14px var(--font-cond);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 160ms var(--ease);
+}
+
+.critical-button:hover {
+  background: #8f2e21;
+  border-color: #8f2e21;
+}
+
+.critical-button:disabled {
+  background: var(--p8);
+  border-color: var(--p8);
+  color: var(--p5);
+  cursor: not-allowed;
+}
+
+.batch-results-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 @media (max-width: 900px) {

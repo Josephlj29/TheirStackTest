@@ -10,7 +10,6 @@ import { creditsCell, DASH, msCell, RunReason, RunTag, SaveLines } from './Looku
 
 interface Props {
   view: LookupView<JobsFound>;
-  storageOk: boolean | null;
   onRetrySave: (providerId: LookupProviderId) => void;
   onOpenSettings: () => void;
 }
@@ -24,7 +23,7 @@ export function formatPosted(date: string | null): string {
 }
 
 /** Results of a job-offer lookup: two figures, the merged table of offers with a tab per provider, and the list of requests. */
-export const OfertasResults = forwardRef<HTMLHeadingElement, Props>(function OfertasResults({ view, storageOk, onRetrySave, onOpenSettings }, headingRef) {
+export const OfertasResults = forwardRef<HTMLHeadingElement, Props>(function OfertasResults({ view, onRetrySave, onOpenSettings }, headingRef) {
   const simulated = view.mode === 'simulacion';
   const [sourceOf, setSourceOf] = useState<LookupProviderId[] | null>(null);
   const [tab, setTab] = useState<'todas' | LookupProviderId>('todas');
@@ -160,7 +159,7 @@ export const OfertasResults = forwardRef<HTMLHeadingElement, Props>(function Ofe
         <div className="cuadro-foot">
           <Fuente text={`${fuente}; una fila por oferta`} onSource={() => setSourceOf(tab === 'todas' ? view.providers : [tab])} />
         </div>
-        <SaveLines view={view} storageOk={storageOk} onRetrySave={onRetrySave} />
+        <SaveLines view={view} onRetrySave={onRetrySave} />
       </section>
 
       <section className="cuadro batch-cuadro" aria-labelledby="ofe-cuadro-4">

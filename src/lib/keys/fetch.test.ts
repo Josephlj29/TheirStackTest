@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { KEY_HEADER, USER_HEADER } from './constants';
-import { keyHeaders, providerFetch, storageFetch, userHeaders } from './fetch';
-import { resetKeyStore, saveKey, saveUserName } from './store';
+import { KEY_HEADER, QUERY_HEADER } from './constants';
+import { keyHeaders, providerFetch, queryHeader } from './fetch';
+import { resetKeyStore, saveKey } from './store';
 import { memoryStorage } from './testStorage';
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -22,7 +22,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('providerFetch', () => {
   it('sends no key header when the browser has no key', async () => {
     expect(keyHeaders('theirstack')).toEqual({});
-    await providerFetch('theirstack', '/api/x', { headers: { Accept: 'application/json' } });
+    await providerFetch('theirstack', '/api-theirstack/x', { headers: { Accept: 'application/json' } });
     expect(sent().has(KEY_HEADER)).toBe(false);
     expect(sent().get('accept')).toBe('application/json');
   });
@@ -40,29 +40,21 @@ describe('providerFetch', () => {
 
   it('keeps method, body and the other headers', async () => {
     saveKey('theirstack', 'ts-key-1234567', false);
-    await providerFetch('theirstack', '/api/v1/jobs/search', { method: 'POST', body: '{"a":1}', headers: { 'Content-Type': 'application/json' } });
+    await providerFetch('theirstack', '/api-theirstack/v1/jobs/search', { method: 'POST', body: '{"a":1}', headers: { 'Content-Type': 'application/json' } });
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect(init.method).toBe('POST');
     expect(init.body).toBe('{"a":1}');
     expect(sent().get('content-type')).toBe('application/json');
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/jobs/search');
-  });
-});
-
-describe('storageFetch and tester name', () => {
-  it('adds the tester name only when set', async () => {
-    expect(userHeaders()).toEqual({});
-    await storageFetch('/__guardar', { method: 'POST' });
-    expect(sent(0).has(USER_HEADER)).toBe(false);
-    saveUserName('ana.perez');
-    await storageFetch('/__lote', { method: 'POST' });
-    expect(sent(1).get(USER_HEADER)).toBe('ana.perez');
-    expect(sent(1).has(KEY_HEADER)).toBe(false);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api-theirstack/v1/jobs/search');
   });
 
-  it('never sends a provider key to the storage routes', async () => {
-    saveKey('theirstack', 'ts-key-1234567', false);
-    await storageFetch('/__guardar', { method: 'POST' });
-    expect(sent().has(KEY_HEADER)).toBe(false);
+  it('copies the query string into x-integra-query, percent-encoded, and only when there is one', async () => {
+    await providerFetch('enrichlayer', '/api-enrichlayer/api/v2/profile?profile_url=https%3A%2F%2Fwww.linkedin.com%2Fin%2Fx&skills=include');
+    await providerFetch('enrichlayer', '/api-enrichlayer/api/v2/company?name=Compañía Ñ');
+    await providerFetch('enrichlayer', '/api-enrichlayer/api/v2/credit-balance');
+    expect(sent(0).get(QUERY_HEADER)).toBe('profile_url=https%3A%2F%2Fwww.linkedin.com%2Fin%2Fx&skills=include');
+    expect(sent(1).get(QUERY_HEADER)).toBe('name=Compa%C3%B1%C3%ADa%20%C3%91');
+    expect(sent(2).has(QUERY_HEADER)).toBe(false);
+    expect(queryHeader('/x?')).toEqual({});
   });
 });

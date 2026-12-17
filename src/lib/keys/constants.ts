@@ -13,9 +13,6 @@ export const KEY_PROVIDERS: { id: KeyProviderId; name: string }[] = [
 
 /** Header that carries the tester's own key to the local server. The server removes it before calling the provider. */
 export const KEY_HEADER = 'x-integra-clave';
-/** Header that carries the optional tester name used to label saved queries and lotes. */
-export const USER_HEADER = 'x-integra-usuario';
-
 /**
  * Copy of a provider call's query string, sent as a header. Vercel's docs do not say whether a rewrite keeps the
  * original query string, so the deployed relay falls back to this header when the rewritten URL lost it.

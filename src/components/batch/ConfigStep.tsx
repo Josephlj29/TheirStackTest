@@ -27,8 +27,6 @@ interface Props {
   leads: Lead[];
   /** Whether a key is available for each provider (the server's or the tester's own). */
   keys: Partial<Record<ProviderCode, boolean>>;
-  /** Whether the test database is configured; null while unknown. */
-  storageOk: boolean | null;
   /** Opens the Configuración area, where the tester adds a key. */
   onOpenSettings: () => void;
   onRun: (request: RunRequest) => void;
@@ -76,7 +74,7 @@ const VERDICT_TEXT: Record<BalanceVerdict, string> = {
 
 type PilotMode = 'first10' | 'all' | 'custom';
 
-export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onOpenSettings, onRun, onBack }: Props) {
+export function ConfigStep({ cfg, onCfg, leads, keys, onOpenSettings, onRun, onBack }: Props) {
   const real = cfg.mode === 'real';
   const [pilotMode, setPilotMode] = useState<PilotMode>(cfg.pilot.kind === 'all' ? 'all' : cfg.pilot.n === 10 ? 'first10' : 'custom');
   const [customN, setCustomN] = useState(cfg.pilot.kind === 'first' && cfg.pilot.n !== 10 ? cfg.pilot.n : 25);
@@ -230,17 +228,10 @@ export function ConfigStep({ cfg, onCfg, leads, keys, storageOk, onOpenSettings,
               </button>
             )}
           </p>
-          {cfg.providers.peopledatalabs.enabled || cfg.providers.lusha.enabled ? (
-            <p className="filter-note">
-              Para guardar fichas reales de People Data Labs o Lusha, Supabase debe tener registrado el catálogo del proveedor correspondiente.
-              Una clave configurada permite seleccionar el proveedor, pero no confirma el guardado. La simulación no guarda fichas reales.
-            </p>
-          ) : null}
           {!real && (
             <label className="toggle-field">
-              <input type="checkbox" checked={cfg.saveSimulation} disabled={storageOk !== true} onChange={(e) => update({ ...cfg, saveSimulation: e.target.checked })} />
-              Guardar esta simulación en la base de pruebas
-              {storageOk !== true && <span className="cell-sub"> (la base de pruebas no está habilitada)</span>}
+              <input type="checkbox" checked={cfg.saveSimulation} onChange={(e) => update({ ...cfg, saveSimulation: e.target.checked })} />
+              Guardar esta simulación en este navegador
             </label>
           )}
         </div>

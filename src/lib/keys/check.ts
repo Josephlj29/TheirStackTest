@@ -21,7 +21,7 @@ const at = (body: unknown, path: string[]): number | null => {
 };
 
 export const CHECK_ROUTES: Record<KeyProviderId, Route> = {
-  theirstack: { url: '/api/v1/billing/credit-balance', balance: (b) => at(b, ['credits_left']) },
+  theirstack: { url: '/api-theirstack/v1/billing/credit-balance', balance: (b) => at(b, ['credits_left']) },
   enrichlayer: { url: '/api-enrichlayer/api/v2/credit-balance', balance: (b) => at(b, ['credit_balance']) },
   crustdata: { url: '/api-crustdata/account/credits', balance: (b) => at(b, ['account', 'credits']) },
   peopledatalabs: { url: '/__people/peopledatalabs/v5/autocomplete' },

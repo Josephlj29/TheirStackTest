@@ -1,47 +1,21 @@
-// Client of the saved-consultas endpoints of the dev server (`/__historial`). The secret key never reaches the browser.
+// Saved consultas of this browser: what the history of Explorar and the preload of a saved answer read.
 
 import type { ConsultaTipo } from '../providers/types';
+import { listConsultas, readConsulta, type ConsultaDetail, type ConsultaItem, type ConsultaQuery } from '../lib/storage/consultas';
 
-export interface HistoryItem {
-  idConsulta: number;
+export type HistoryItem = ConsultaItem;
+export type HistoryDetail = ConsultaDetail;
+
+export type HistoryList = { status: 'ok'; items: HistoryItem[] } | { status: 'error' };
+export type HistoryOne = { status: 'ok'; item: HistoryDetail } | { status: 'error' };
+
+export interface HistoryQuery extends ConsultaQuery {
   tipo: ConsultaTipo;
-  proveedor: string | null;
-  preset: string | null;
-  /** ISO timestamp of the original run. */
-  fechaEjecucion: string;
-  registros: number;
-  procesada: boolean;
-  /** Request that was sent: the POST body, or the parameters of a GET request. */
-  cuerpo: unknown;
-}
-
-export interface HistoryDetail extends HistoryItem {
-  respuesta: unknown;
-  duracionMs: number | null;
-}
-
-export type HistoryList = { status: 'ok'; items: HistoryItem[] } | { status: 'not_configured' } | { status: 'error' };
-export type HistoryOne = { status: 'ok'; item: HistoryDetail } | { status: 'not_configured' } | { status: 'error' };
-
-export interface HistoryQuery {
-  tipo: ConsultaTipo;
-  /** Only consultas of this preset; omit for every preset. */
-  preset?: string | null;
-  dias?: number;
-  limite?: number;
 }
 
 export async function listHistory(q: HistoryQuery): Promise<HistoryList> {
-  const params = new URLSearchParams({ tipo: q.tipo });
-  if (q.preset) params.set('preset', q.preset);
-  if (q.dias) params.set('dias', String(q.dias));
-  if (q.limite) params.set('limite', String(q.limite));
   try {
-    const res = await fetch(`/__historial?${params.toString()}`, { headers: { Accept: 'application/json' } });
-    const json = (await res.json()) as { ok?: boolean; error?: string; items?: HistoryItem[] };
-    if (res.status === 503 || json.error === 'not_configured') return { status: 'not_configured' };
-    if (!json.ok || !Array.isArray(json.items)) return { status: 'error' };
-    return { status: 'ok', items: json.items };
+    return { status: 'ok', items: await listConsultas(q) };
   } catch {
     return { status: 'error' };
   }
@@ -49,11 +23,8 @@ export async function listHistory(q: HistoryQuery): Promise<HistoryList> {
 
 export async function getHistory(id: number): Promise<HistoryOne> {
   try {
-    const res = await fetch(`/__historial/${id}`, { headers: { Accept: 'application/json' } });
-    const json = (await res.json()) as { ok?: boolean; error?: string; item?: HistoryDetail };
-    if (res.status === 503 || json.error === 'not_configured') return { status: 'not_configured' };
-    if (!json.ok || !json.item) return { status: 'error' };
-    return { status: 'ok', item: json.item };
+    const item = await readConsulta(id);
+    return item ? { status: 'ok', item } : { status: 'error' };
   } catch {
     return { status: 'error' };
   }

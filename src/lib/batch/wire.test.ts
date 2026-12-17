@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultConfig } from './config';
 import { makeLead } from './testLead';
-import { buildRegistrarPayload, containsContactData, sanitizeRegistros, scrubText, toIntentoRpc, toResultadoRpc, sanitizeIntento, sanitizeResultado } from './wire';
+import { buildRegistrarPayload, containsContactData, sanitizeRegistros, scrubText, sanitizeIntento, sanitizeResultado } from './wire';
 
 describe('buildRegistrarPayload', () => {
   const secret = makeLead({
@@ -83,7 +83,7 @@ describe('scrubText', () => {
 });
 
 describe('attempt and result payloads', () => {
-  it('maps an attempt to the lowercase RPC parameters', () => {
+  it('keeps the attempt fields and masks contact data in its error text', () => {
     const clean = sanitizeIntento({
       idRegistro: 3,
       proveedor: 'enrichlayer',
@@ -100,24 +100,21 @@ describe('attempt and result payloads', () => {
       idConsulta: null,
       urlPerfil: null,
     });
-    expect(clean).not.toBeNull();
-    const rpc = toIntentoRpc(clean!, 'scraping.test');
-    expect(rpc).toEqual({
-      p_idloteenriquecimientoregistro: 3,
-      p_codigoproveedor: 'enrichlayer',
-      p_codigometodo: 'email',
-      p_codigoresultado: 'no_encontrado',
-      p_posicion: 2,
-      p_candidatocantidad: 0,
-      p_confianza: null,
-      p_creditousado: 0,
-      p_escreditoestimado: true,
-      p_duracionms: 410,
-      p_codigohttp: 404,
-      p_errortexto: expect.not.stringContaining('juan@x.com'),
-      p_idconsulta: null,
-      p_urlperfil: null,
-      p_usuario: 'scraping.test',
+    expect(clean).toEqual({
+      idRegistro: 3,
+      proveedor: 'enrichlayer',
+      metodo: 'email',
+      resultado: 'no_encontrado',
+      posicion: 2,
+      candidatos: 0,
+      confianza: null,
+      credito: 0,
+      esCreditoEstimado: true,
+      duracionMs: 410,
+      codigoHttp: 404,
+      errorTexto: expect.not.stringContaining('juan@x.com'),
+      idConsulta: null,
+      urlPerfil: null,
     });
   });
 
@@ -127,19 +124,18 @@ describe('attempt and result payloads', () => {
     expect(sanitizeResultado({ idRegistro: 1, proveedor: 'enrichlayer', resultado: 'encontrado', metodo: 'nada' })).toBeNull();
   });
 
-  it('maps a final result to the RPC parameters', () => {
+  it('keeps a final result with its public profile link', () => {
     const clean = sanitizeResultado({ idRegistro: 3, proveedor: 'crustdata', resultado: 'encontrado', metodo: 'email', confianza: 0.9, credito: 2, idConsulta: 55, urlPerfil: 'https://www.linkedin.com/in/x', esRevisadoManual: true });
-    expect(toResultadoRpc(clean!, 'u')).toEqual({
-      p_idloteenriquecimientoregistro: 3,
-      p_codigoproveedor: 'crustdata',
-      p_codigoresultado: 'encontrado',
-      p_codigometodo: 'email',
-      p_confianza: 0.9,
-      p_creditousado: 2,
-      p_idconsulta: 55,
-      p_urlperfil: 'https://www.linkedin.com/in/x',
-      p_esrevisadomanual: true,
-      p_usuario: 'u',
+    expect(clean).toEqual({
+      idRegistro: 3,
+      proveedor: 'crustdata',
+      resultado: 'encontrado',
+      metodo: 'email',
+      confianza: 0.9,
+      credito: 2,
+      idConsulta: 55,
+      urlPerfil: 'https://www.linkedin.com/in/x',
+      esRevisadoManual: true,
     });
   });
 });

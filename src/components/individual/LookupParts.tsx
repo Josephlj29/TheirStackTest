@@ -67,13 +67,12 @@ export const msCell = (run: ProviderRun<unknown> | undefined): string => (run?.m
 
 interface SavesProps<R> {
   view: LookupView<R>;
-  storageOk: boolean | null;
   onRetrySave: (id: ProviderRun<R>['providerId']) => void;
 }
 
 /** What happened to each real result: saved, saving, or why it is not saved. Nothing is saved in simulation. */
-export function SaveLines<R>({ view, storageOk, onRetrySave }: SavesProps<R>) {
-  if (view.mode === 'simulacion') return <p className="cell-sub ind-notes-line">Simulación: no se guarda nada en la base de pruebas.</p>;
+export function SaveLines<R>({ view, onRetrySave }: SavesProps<R>) {
+  if (view.mode === 'simulacion') return <p className="cell-sub ind-notes-line">Simulación: no se guarda nada en este navegador.</p>;
   const found = view.runs.filter((r) => r.status === 'found');
   if (found.length === 0) return null;
   return (
@@ -84,17 +83,13 @@ export function SaveLines<R>({ view, storageOk, onRetrySave }: SavesProps<R>) {
           <div className="ind-save" key={r.providerId}>
             <span className="cell-sub">{LOOKUP_PROVIDER_LABEL[r.providerId]}:</span>
             {r.save ? (
-              storageOk === true ? (
-                state ? (
-                  <SaveStatus state={state} onRetry={() => onRetrySave(r.providerId)} />
-                ) : (
-                  <span className="cell-sub">Pendiente de guardar.</span>
-                )
+              state ? (
+                <SaveStatus state={state} onRetry={() => onRetrySave(r.providerId)} />
               ) : (
-                <span className="cell-sub">La base de pruebas no está habilitada: este resultado no se guarda.</span>
+                <span className="cell-sub">Pendiente de guardar.</span>
               )
             ) : (
-              <span className="cell-sub">Este resultado no se guarda: el proveedor no tiene registro en la base.</span>
+              <span className="cell-sub">Este resultado no se guarda: no hay un formato de guardado para este proveedor.</span>
             )}
           </div>
         );

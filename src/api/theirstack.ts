@@ -1,10 +1,14 @@
 // Thin client over the Vite dev proxy. The proxy adds the Authorization header: from the server's key, or from the
 // tester's own key, which travels only in the `x-integra-clave` header (see lib/keys) and is never shown or saved.
 
-import { providerFetch, storageFetch } from '../lib/keys/fetch';
+import { providerFetch } from '../lib/keys/fetch';
 import { runMock } from '../lib/mock/executor';
 import type { MockScenario } from '../lib/mock/scenarios';
-import type { ConsultaTipo, ProviderId } from '../providers/types';
+import { saveConsulta } from '../lib/storage/consultas';
+import type { SavePayload, SaveResult } from '../lib/storage/types';
+import type { ProviderId } from '../providers/types';
+
+export type { SavePayload, SaveResult };
 
 export interface Metadata {
   total_results?: number | null;
@@ -111,7 +115,7 @@ interface CallResult<T> {
 
 async function call<T>(path: string, init?: RequestInit): Promise<CallResult<T>> {
   const started = performance.now();
-  const res = await providerFetch('theirstack', `/api${path}`, {
+  const res = await providerFetch('theirstack', `/api-theirstack${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(init?.headers ?? {}) },
   });
@@ -189,23 +193,25 @@ export function creditBalance() {
 export interface ServiceStatus {
   /** TheirStack key present (kept for compatibility; same as providers.theirstack). */
   configured: boolean;
-  storageConfigured: boolean;
   /** Whether the server holds credentials for each provider. */
   providers: Partial<Record<ProviderId | 'peopledatalabs' | 'lusha', boolean>>;
+  /** Where the app runs: 'vercel' has no server keys at all, 'local' is the dev server. Absent when the status call failed. */
+  deployment?: 'vercel' | 'local';
 }
 
 export async function serviceStatus(): Promise<ServiceStatus> {
   try {
     const res = await fetch('/__key-status');
+    if (!res.ok) throw new Error('no status');
     const json = (await res.json()) as Partial<ServiceStatus>;
     const configured = json.configured === true;
     return {
       configured,
-      storageConfigured: json.storageConfigured === true,
       providers: { theirstack: configured, ...(json.providers ?? {}) },
+      ...(json.deployment === 'vercel' || json.deployment === 'local' ? { deployment: json.deployment } : {}),
     };
   } catch {
-    return { configured: false, storageConfigured: false, providers: {} };
+    return { configured: false, providers: {} };
   }
 }
 
@@ -213,34 +219,7 @@ export async function keyConfigured(): Promise<boolean> {
   return (await serviceStatus()).configured;
 }
 
-export interface SavePayload {
-  tipo: ConsultaTipo;
-  preset: string | null;
-  cuerpo: Record<string, unknown>;
-  respuesta: unknown;
-  duracionMs: number | null;
-  fechaEjecucion: string;
-}
-
-export interface SaveResult {
-  ok: boolean;
-  idConsulta?: number;
-  esProcesada?: boolean;
-  ofertaCantidad?: number;
-  empresaCantidad?: number;
-  error?: string;
-}
-
-/** Stores one live search (request + raw response) in the test database through the dev server. */
-export async function saveSearch(payload: SavePayload): Promise<SaveResult> {
-  try {
-    const res = await storageFetch('/__guardar', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    return (await res.json()) as SaveResult;
-  } catch {
-    return { ok: false, error: 'network' };
-  }
+/** Stores one live search (request + answer) in this browser. Contact data is removed first; see `lib/storage`. */
+export function saveSearch(payload: SavePayload): Promise<SaveResult> {
+  return saveConsulta(payload);
 }

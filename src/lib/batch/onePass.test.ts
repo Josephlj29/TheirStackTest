@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { resolveCall } from './onePassProxy';
+import { resolveCall } from '../../../server/people';
 import { adapterOf } from './providers';
 import { defaultConfig } from './config';
 import { runBatch } from './engine';

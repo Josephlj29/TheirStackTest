@@ -93,13 +93,11 @@ interface Props {
   configured: boolean | null;
   /** Opens the Configuración area, where the tester adds a key. */
   onOpenSettings: () => void;
-  /** `examples` and `synthetic` answer without calling the service: they touch neither the balance nor the test database. */
+  /** `examples` and `synthetic` answer without calling the service: they touch neither the balance nor the saved results. */
   dataMode: DataMode;
-  /** Whether the test database is configured; null while unknown. */
-  storageOk: boolean | null;
 }
 
-export function TheirStackWorkspace({ provider, active, railSlot, configured: keyOk, onOpenSettings, dataMode, storageOk }: Props) {
+export function TheirStackWorkspace({ provider, active, railSlot, configured: keyOk, onOpenSettings, dataMode }: Props) {
   /** A different key means a different account: the balance is read again. */
   const ownKey = useProviderKeys()[provider.id]?.value ?? 'server';
   const simulated = dataMode !== 'real';
@@ -150,7 +148,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
 
   useEffect(() => writeSelection(selectedFields), [selectedFields]);
 
-  const history = useHistory({ enabled: active && !synthetic, storage: storageOk, tipo: mode, preset: allPresets ? null : presetCode[mode] });
+  const history = useHistory({ enabled: active && !synthetic, tipo: mode, preset: allPresets ? null : presetCode[mode] });
 
   /** Brings a saved consulta back through the normal pipeline; `auto` (preload) never overwrites a result that is already on screen. */
   const showSaved = useCallback(async (item: HistoryItem, auto: boolean) => {
@@ -248,7 +246,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
         const prev = page > 0 && !r[mode]?.source.historical ? r[mode] : null;
         return { ...r, [mode]: buildResult(mode, endpoint, body, data, { ms, at: new Date(), creditsCharged, creditsRemaining, ...simulation }, page, prev) };
       });
-      // A simulated run charges nothing: the session tally, the balance and the test database stay as they were.
+      // A simulated run charges nothing: the session tally, the balance and the saved results stay as they were.
       if (!simulated) {
         setSessionCredits((n) => n + (creditsCharged ?? rows.length * CREDITS_PER_RECORD[runMode]));
         if (creditsRemaining !== null) {
@@ -256,7 +254,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
         }
         if (keyOk) refreshCredits();
       }
-      if (storageOk && !simulated) {
+      if (!simulated) {
         void save(runMode, {
           tipo: runMode,
           preset: runPreset,
@@ -264,6 +262,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
           respuesta: data,
           duracionMs: ms,
           fechaEjecucion: startedAt.toISOString(),
+          creditos: creditsCharged,
         });
       }
     } catch (e) {
@@ -492,7 +491,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
             )}
             <CostStatus mode={mode} source={result.source} plan={plan} />
             <Fuente text={fuenteText(result)} onSource={() => setSource(result.source)} />
-            {storageOk && !result.source.simulated && !result.source.historical && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
+            {!result.source.simulated && !result.source.historical && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
           </section>
         )}
 
@@ -561,7 +560,7 @@ export function TheirStackWorkspace({ provider, active, railSlot, configured: ke
                     </p>
                   )}
                   {result.source.synthetic && <p className="cost-status">Son registros inventados que siguen tus filtros: no son datos reales.</p>}
-                  {storageOk && !result.source.simulated && !result.source.historical && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
+                  {!result.source.simulated && !result.source.historical && <SaveStatus mode={mode} state={saves[mode]} onRetry={retrySave} />}
                 </div>
                 <div className="foot-actions">
                   <button

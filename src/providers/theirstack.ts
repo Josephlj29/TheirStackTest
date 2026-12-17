@@ -6,8 +6,8 @@ export const theirstack: ProviderDefinition = {
   name: 'TheirStack',
   tagline: 'Ofertas de empleo y empresas según lo que publican.',
   workspace: 'theirstack',
-  proxyPrefix: '/api',
-  openApiUrl: '/api/openapi.json',
+  proxyPrefix: '/api-theirstack',
+  openApiUrl: '/api-theirstack/openapi.json',
   pricingPlans: PRICING_PLANS,
   defaultPlanId: DEFAULT_PLAN_ID,
   // Keys kept from before the module became multi-provider, so saved choices survive.

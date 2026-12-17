@@ -155,7 +155,7 @@ describe('simulation', () => {
 
 describe('the real transport', () => {
   it('goes to the route of each provider on the local server, never to a provider address', () => {
-    expect(ROUTE_PREFIX).toEqual({ theirstack: '/api', enrichlayer: '/api-enrichlayer', crustdata: '/api-crustdata', peopledatalabs: '/__people/peopledatalabs', lusha: '/__people/lusha' });
+    expect(ROUTE_PREFIX).toEqual({ theirstack: '/api-theirstack', enrichlayer: '/api-enrichlayer', crustdata: '/api-crustdata', peopledatalabs: '/__people/peopledatalabs', lusha: '/__people/lusha' });
     expect(routeUrl('enrichlayer', { method: 'GET', path: '/api/v2/company', query: { url: 'https://www.linkedin.com/company/acme', use_cache: 'if-present', empty: '' } })).toBe(
       '/api-enrichlayer/api/v2/company?url=https%3A%2F%2Fwww.linkedin.com%2Fcompany%2Facme&use_cache=if-present',
     );
