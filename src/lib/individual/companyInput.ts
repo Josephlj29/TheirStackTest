@@ -2,7 +2,7 @@
 // network. The strict checks (`isCompanyDomain`, `isLinkedinCompanyUrl`) are shared with the local server, which runs
 // them again before it forwards a company lookup to People Data Labs or Lusha.
 
-import { COUNTRIES } from '../options';
+import { COUNTRIES } from '../options.js';
 
 export interface Checked {
   value: string | null;

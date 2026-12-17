@@ -2,8 +2,8 @@
 // Anything else the provider returned (contact emails, phone numbers, funding events, parents...) is dropped here, so it
 // can never reach the browser, a result card or the test database. Pure.
 
-import { obj, str } from '../batch/profileOnePass';
-import { publicCompanyLink } from './companyInput';
+import { obj, str } from '../batch/profileOnePass.js';
+import { publicCompanyLink } from './companyInput.js';
 
 const short = (v: unknown, max = 200): string | null => {
   const s = str(v);
